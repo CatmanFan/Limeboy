@@ -9,7 +9,14 @@
 #include "Limeboy/Limeboy.hpp"
 
 #define USE_IMGUI
-// #define USE_SINGLE_STEP_TESTS
+// #define AGB_MODE
+#ifndef AGB_MODE
+#define USE_SINGLE_STEP_TESTS
+#endif
+
+#ifdef AGB_MODE
+#error "Game Boy Advance emulation not implemented."
+#endif
 
 #ifdef USE_IMGUI
 	#include "imgui.h"
@@ -64,7 +71,7 @@
 
 			if (display_output) {
 				// Draw screen
-				SDL_UpdateTexture(this->texture, NULL, display_output, width*sizeof(uint32_t));
+				SDL_UpdateTexture(this->texture, NULL, display_output, width);
 				SDL_RenderCopy(this->renderer, this->texture, NULL, NULL);
 			}
 
@@ -79,8 +86,12 @@
 
 				this->window = SDL_CreateWindow("Limeboy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 320, 288, SDL_WINDOW_RESIZABLE);
 				this->renderer = SDL_CreateRenderer(this->window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_TARGETTEXTURE);
+			#ifdef AGB_MODE
+				this->texture = SDL_CreateTexture(this->renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STREAMING, 240, 160);
+			#else // DMG/CGB_MODE
 				this->texture = SDL_CreateTexture(this->renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STREAMING, 160, 144);
-				SDL_SetTextureScaleMode(this->texture, SDL_ScaleModeNearest);
+			#endif
+				// SDL_SetTextureScaleMode(this->texture, SDL_ScaleModeNearest);
 
 				// SDL_SetRenderDrawBlendMode(this->renderer, SDL_BLENDMODE_BLEND);
 			}
@@ -105,7 +116,7 @@
 	static int test = 0;
 	static void Run_Test(Limeboy::DMG &gameboy)
 	{
-		for (const auto & testFile : std::filesystem::directory_iterator("D:/EmuDev/Limeboy/src/tests/json/"))
+		for (const auto & testFile : std::filesystem::directory_iterator("D:/EmuDev/Limeboy/json/"))
 		{
 			std::ifstream file(testFile.path());
 			json j = json::parse(file);
@@ -127,7 +138,9 @@
 				gameboy.cpu.fC = (j[test]["initial"]["f"].get<uint8_t>() & 0x10) != 0;
 				gameboy.cpu.H = j[test]["initial"]["h"].get<uint8_t>();
 				gameboy.cpu.L = j[test]["initial"]["l"].get<uint8_t>();
-				gameboy.cpu.fIME = j[test]["initial"]["ime"].get<uint8_t>() == 1;
+				gameboy.cpu.fIME = (j[test]["initial"].contains("ie") && j[test]["initial"]["ie"].get<uint8_t>() == 1)
+								|| (j[test]["initial"].contains("ei") && j[test]["initial"]["ei"].get<uint8_t>() == 1)
+								|| j[test]["initial"]["ime"].get<uint8_t>() == 1;
 
 				memset(gameboy.mmu.memory, 0, sizeof(gameboy.mmu.memory));
 				for (size_t i = 0; i < j[test]["initial"]["ram"].size(); i++)
@@ -138,6 +151,7 @@
 				while (gameboy.cpu.PC != j[test]["final"]["pc"].get<uint16_t>())
 				{
 					gameboy.step();
+					gameboy.cpu.fHALT = false;
 				}
 
 				pc += gameboy.cpu.PC == j[test]["final"]["pc"].get<uint16_t>();
@@ -151,12 +165,30 @@
 				l += gameboy.cpu.L == j[test]["final"]["l"].get<uint8_t>();
 				uint8_t flag = (gameboy.cpu.fZ << 7) | (gameboy.cpu.fN << 6) | (gameboy.cpu.fH << 5) | (gameboy.cpu.fC << 4);
 				f += flag == j[test]["final"]["f"].get<uint8_t>();
-				ime += gameboy.cpu.fIME == (j[test]["final"]["ime"].get<uint8_t>() == 1);
+				ime += gameboy.cpu.fIME == ((j[test]["final"].contains("ie") && j[test]["final"]["ie"].get<uint8_t>() == 1)
+										 || (j[test]["final"].contains("ei") && j[test]["final"]["ei"].get<uint8_t>() == 1)
+										 || j[test]["final"]["ime"].get<uint8_t>() == 1);
+
+				if (gameboy.cpu.A != j[test]["final"]["a"].get<uint8_t>())
+				{
+					printf("%s - %02X (final) != %02X (emulated)\n", j[test]["name"].get<std::string>().c_str(), gameboy.cpu.A, j[test]["final"]["a"].get<uint8_t>());
+				}
+
+				for (size_t i = 0; i < j[test]["final"]["ram"].size(); i++)
+				{
+					if (gameboy.mmu.memory[j[test]["final"]["ram"][i][0].get<uint16_t>()] != j[test]["final"]["ram"][i][1].get<uint8_t>())
+					{
+						printf("(%s) $%04X: %02X != %02X\n", j[test]["name"].get<std::string>().c_str(),
+															 j[test]["final"]["ram"][i][0].get<uint16_t>(),
+															 gameboy.mmu.memory[j[test]["final"]["ram"][i][0].get<uint16_t>()],
+															 j[test]["final"]["ram"][i][1].get<uint8_t>());
+					}
+				}
 
 				test++;
 			}
 
-			if (pc != 1000 || sp != 1000 || a != 1000 || b != 1000 || c != 1000 || d != 1000 || e != 1000 || h != 1000 || l != 1000 || f != 1000 || ime != 1000)
+			if (pc != 1000 || sp != 1000 || a != 1000 || b != 1000 || c != 1000 || d != 1000 || e != 1000 || h != 1000 || l != 1000 || f != 1000 || ime == 1000)
 			{
 				printf("(%s)", j[0]["name"].get<std::string>().c_str());
 				if (pc != 1000) printf(" PC=%4d", pc);
@@ -169,9 +201,13 @@
 				if (h != 1000) printf(" H=%4d", h);
 				if (l != 1000) printf(" L=%4d", l);
 				if (f != 1000) printf(" F=%4d", f);
-				if (ime != 1000) printf(" IME=%4d", ime);
+				if (ime == 1000) printf(" IME=%4d", ime);
 				printf("\n");
 			}
+			/*else
+			{
+				printf("%s\n", j[0]["name"].get<std::string>().c_str());
+			}*/
 		}
 	}
 #endif
@@ -185,36 +221,33 @@ int main(int argc, char** argv)
         return 1;
     }
 
-	if (access(argv[1], F_OK) != 0)
+	if (argc == 2 && access(argv[1], F_OK) != 0)
     {
         printf("unable to access rom, exiting\n");
         return 1;
     }
 
-	Limeboy::DMG gameboy;
-	#ifndef USE_SINGLE_STEP_TESTS
-		{
-			std::ifstream s(argv[1], std::ios::binary);
-			std::vector<uint8_t> a((std::istreambuf_iterator<char>(s)),(std::istreambuf_iterator<char>()));
-			s.close();
-			gameboy.load_binary(0x0000, &a[0], a.size());
-		}
-		if (access(argv[2], F_OK) == 0)
-		{
-			std::ifstream s(argv[2], std::ios::binary);
-			std::vector<uint8_t> a((std::istreambuf_iterator<char>(s)),(std::istreambuf_iterator<char>()));
-			s.close();
-			gameboy.load_binary(0x0000, &a[0], std::min(0x100, (int)a.size()));
-		}
-		else
-			gameboy.reset();
-	#endif
-
 	#ifdef USE_IMGUI
 		SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER);
-		window = SDL_CreateWindow("Limeboy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 854, 480, SDL_WINDOW_RESIZABLE);
+		window = SDL_CreateWindow("Limeboy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 480, SDL_WINDOW_RESIZABLE);
 		renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_ACCELERATED);
+
+	#ifdef AGB_MODE
+		framebuffer = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STREAMING, 240, 160);
+	#else // DMG/CGB_MODE
 		framebuffer = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STREAMING, 160, 144);
+		Limeboy::DMG gameboy;
+		#ifndef USE_SINGLE_STEP_TESTS
+			std::error_code ec;
+			if (access(argv[1], F_OK) == 0 && std::filesystem::is_regular_file(argv[1], ec))
+				gameboy.load_file(0x0000, argv[1], false);
+
+			if (access(argv[2], F_OK) == 0)
+				gameboy.load_file(0x0000, argv[2], true);
+			else
+				gameboy.reset();
+		#endif
+	#endif
 
 		Init_ImGui();
 	#else
@@ -241,7 +274,10 @@ int main(int argc, char** argv)
 				case SDL_KEYUP:
 					if (e.key.keysym.sym == SDLK_F7 && e.key.state == SDL_PRESSED)
 					{
-						do { gameboy.step(); } while (gameboy.cpu_cycles > 0);
+					#ifdef AGB_MODE
+					#else // DMG/CGB_MODE
+						do { gameboy.step(); } while (gameboy.cpu_cycles > 1);
+					#endif
 					}
 					// register to numpad
 					// chip8.numpad[0x0] = e.key.keysym.sym == SDLK_0 && e.key.state == SDL_PRESSED ? 1 : 0;
@@ -251,21 +287,23 @@ int main(int argc, char** argv)
 
 		#ifndef USE_SINGLE_STEP_TESTS
 			static bool active = true;
-			gameboy.must_log = !active;
-			if (active)
-			{
-				/*const auto t1 = std::chrono::steady_clock::now();*/
+			#ifdef AGB_MODE
+			#else // DMG/CGB_MODE
+				gameboy.must_log = !active;
+				if (active)
+				{
+					// const auto t1 = std::chrono::steady_clock::now();
 
-				// Run a frame at 60Hz
-				gameboy.run_frame();
+					// Run a frame at 60Hz
+					gameboy.run_frame();
 
-				// Sleep until next frame polled
-				/*const std::chrono::duration<uint_fast32_t, std::nano> t_duration = std::chrono::steady_clock::now() - t1;
-				if (t_duration.count() < 16666667) {
-					const int wait_ms = 16666667 - t_duration.count();
-					std::this_thread::sleep_for(std::chrono::nanoseconds(wait_ms));
-				}*/
-			}
+					// Sleep until next frame polled
+					// const std::chrono::duration<uint_fast32_t, std::nano> t_duration = std::chrono::steady_clock::now() - t1;
+					// if (t_duration.count() < 16666667) {
+						// std::this_thread::sleep_for(std::chrono::nanoseconds(16666667 - t_duration.count()));
+					// }
+				}
+			#endif
 		#endif
 
 		#ifdef USE_IMGUI
@@ -275,58 +313,74 @@ int main(int argc, char** argv)
 			ImGui::NewFrame();
 
 			// Create the ImGui interface
-			ImGui::Begin("Status", NULL, ImGuiWindowFlags_NoSavedSettings);
-			ImGui::Text("[Registers]");
-			ImGui::Text("SP: %04X  PC: %04X", gameboy.cpu.SP, gameboy.cpu.PC);
-			ImGui::Text("A:  %02X    B:  %02X", gameboy.cpu.A, gameboy.cpu.B);
-			ImGui::Text("C:  %02X    D:  %02X", gameboy.cpu.C, gameboy.cpu.D);
-			ImGui::Text("E:  %02X    H:  %02X", gameboy.cpu.E, gameboy.cpu.H);
-			ImGui::Text("L:  %02X    F:  %s%s%s%s", gameboy.cpu.L, gameboy.cpu.fZ ? "Z" : "-", gameboy.cpu.fN ? "N" : "-", gameboy.cpu.fH ? "H" : "-", gameboy.cpu.fC ? "C" : "-");
-			ImGui::Text("IME: %s  HALT: %s", gameboy.cpu.fIME ? "yes" : "no", gameboy.cpu.fHALT ? "yes" : "no");
-			/*ImGui::Text("AF: %04X", gameboy.cpu.get_AF());
-			ImGui::Text("BC: %04X", gameboy.cpu.get_BC());
-			ImGui::Text("DE: %04X", gameboy.cpu.get_DE());
-			ImGui::Text("HL: %04X", gameboy.cpu.get_HL());
-			ImGui::Text("SP: %04X", gameboy.cpu.SP);
-			ImGui::Text("PC: %04X", gameboy.cpu.PC);*/
-
-			ImGui::Separator();
-			#ifdef USE_SINGLE_STEP_TESTS
-				if (ImGui::Button("Test")) { Run_Test(gameboy); }
+			ImGui::Begin(" ", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize);
+				#ifdef USE_SINGLE_STEP_TESTS
+					if (ImGui::Button("Test")) { Run_Test(gameboy); }
+					ImGui::SameLine();
+				#else
+				ImGui::Checkbox("Running", &active);
 				ImGui::SameLine();
-			#else
-			ImGui::Checkbox("Running", &active);
-			ImGui::SameLine();
-			if (active) ImGui::BeginDisabled();
-			if (ImGui::Button("Step")) { do { gameboy.step(); } while (gameboy.cpu_cycles > 0); }
-			if (active) ImGui::EndDisabled();
-			ImGui::SameLine();
-			if (ImGui::Button("Reset")) { gameboy.reset(); }
-			#endif
-
+				if (active) ImGui::BeginDisabled();
+				if (ImGui::Button("Step"))
+				{
+					#ifdef AGB_MODE
+					#else // DMG/CGB_MODE
+						do { gameboy.step(); } while (gameboy.cpu_cycles > 1);
+					#endif
+				}
+				if (active) ImGui::EndDisabled();
+				ImGui::SameLine();
+				if (ImGui::Button("Reset"))
+				{
+					#ifdef AGB_MODE
+					#else // DMG/CGB_MODE
+						gameboy.reset();
+					#endif
+				}
+				#endif
 			ImGui::End();
 
-			static MemoryEditor mem_editor;
-			mem_editor.DrawWindow("Memory Editor", gameboy.mmu.memory, 0x10000);
+			ImGui::Begin("Viewer", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize);
+				#ifdef AGB_MODE
+				#else // DMG/CGB_MODE
+					#ifndef USE_SINGLE_STEP_TESTS
+					SDL_UpdateTexture(framebuffer, NULL, gameboy.get_video(), 160*sizeof(uint32_t));
+					ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(160, 144));
+					ImGui::Separator();
+					#endif
+
+					ImGui::Text("SP: %04X  PC: %04X", gameboy.cpu.SP, gameboy.cpu.PC);
+					ImGui::Text("A:  %02X    B:  %02X", gameboy.cpu.A, gameboy.cpu.B);
+					ImGui::Text("C:  %02X    D:  %02X", gameboy.cpu.C, gameboy.cpu.D);
+					ImGui::Text("E:  %02X    H:  %02X", gameboy.cpu.E, gameboy.cpu.H);
+					ImGui::Text("L:  %02X    F:  %s%s%s%s", gameboy.cpu.L, gameboy.cpu.fZ ? "Z" : "-", gameboy.cpu.fN ? "N" : "-", gameboy.cpu.fH ? "H" : "-", gameboy.cpu.fC ? "C" : "-");
+					ImGui::Text("IME: %s  HALT: %s", gameboy.cpu.fIME ? "yes" : "no", gameboy.cpu.fHALT ? "yes" : "no");
+					/*ImGui::Text("AF: %04X", gameboy.cpu.get_AF());
+					ImGui::Text("BC: %04X", gameboy.cpu.get_BC());
+					ImGui::Text("DE: %04X", gameboy.cpu.get_DE());
+					ImGui::Text("HL: %04X", gameboy.cpu.get_HL());
+					ImGui::Text("SP: %04X", gameboy.cpu.SP);
+					ImGui::Text("PC: %04X", gameboy.cpu.PC);*/
+
+					// static MemoryEditor mem_editor;
+					// mem_editor.DrawWindow("Memory Editor", gameboy.mmu.memory, 0x10000);
+				#endif
+			ImGui::End();
 
 			ImGui::EndFrame();
 			ImGui::Render();
 
 			SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
 			SDL_RenderClear(renderer);
-			int w, h;
-			SDL_GetWindowSize(window, &w, &h);
-			SDL_Rect rect = {w/2-160,h/2-144,320,288};
-			SDL_UpdateTexture(framebuffer, NULL, gameboy.get_video(), 160*sizeof(uint32_t));
-			SDL_RenderCopy(renderer, framebuffer, NULL, &rect);
 			ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData());
 
 			SDL_RenderPresent(renderer);
-		#else
-			screen.update(gameboy.get_video(), 160);
+		#elif defined(AGB_MODE)
+		#else // DMG/CGB_MODE
+			screen.update(gameboy.get_video(), 160*sizeof(uint32_t));
 		#endif
 	}
-	
+
 	#ifdef USE_IMGUI
 	Exit_ImGui();
 	#endif
