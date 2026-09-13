@@ -13,7 +13,7 @@ elseif (APPLE)
 else()
 dkp_target_generate_symbol_list(${PROJECT_NAME})
 endif()
-target_compile_options(${PROJECT_NAME} PRIVATE -O2 -g -Wall)
+target_compile_options(${PROJECT_NAME} PRIVATE -O2 -Wall)
 # -------------------------------------------
 
 # Core source files
@@ -21,8 +21,8 @@ target_compile_options(${PROJECT_NAME} PRIVATE -O2 -g -Wall)
 target_include_directories(${PROJECT_NAME} PRIVATE src)
 target_sources(${PROJECT_NAME} PRIVATE
 	src/Limeboy/GB.hpp
-	src/Limeboy/CPU.cpp
-	src/Limeboy/PPU.cpp
+	src/Limeboy/gb/CPU.cpp
+	src/Limeboy/gb/PPU.cpp
 )
 
 # Platform build specific

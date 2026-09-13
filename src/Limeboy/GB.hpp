@@ -17,7 +17,7 @@ namespace Limeboy
 			uint16_t SP;
 			static inline uint16_t PC = 0;
 			bool fZ, fN, fH, fC;
-			bool fIME, fIME_next, fHALT, fSTOP;
+			bool fIME, fHALT, fSTOP;
 
 			uint16_t get_AF() { return (A << 8) | (fZ << 7) | (fN << 6) | (fH << 5) | (fC << 4); }
 			uint16_t get_BC() { return (B << 8) | C; }
@@ -36,8 +36,8 @@ namespace Limeboy
 			}
 			uint16_t read_SP_u16()
 			{
-				uint8_t MSB = DMG::mmu.memory[SP]; SP++;
 				uint8_t LSB = DMG::mmu.memory[SP]; SP++;
+				uint8_t MSB = DMG::mmu.memory[SP]; SP++;
 				return (MSB << 8) | LSB;
 			}
 			void write_SP_u8(uint8_t value)
@@ -46,8 +46,19 @@ namespace Limeboy
 			}
 			void write_SP_u16(uint16_t value)
 			{
-				SP--; DMG::mmu.memory[SP] = value & 0xFF;
 				SP--; DMG::mmu.memory[SP] = (value & 0xFF00) >> 8;
+				SP--; DMG::mmu.memory[SP] = value & 0xFF;
+			}
+
+			uint16_t get_PC(size_t value = 1)
+			{
+				if (fHALT) { value = 0; fHALT = false; }
+				return PC + value;
+			}
+			void inc_PC(size_t value = 1)
+			{
+				if (fHALT) { value = 0; fHALT = false; }
+				PC += value;
 			}
 
 			size_t step();
@@ -77,21 +88,32 @@ namespace Limeboy
 		struct PPU
 		{
 			size_t frame;
+			bool y_cond;
 
-			uint8_t bg[160*144];
-			uint8_t window[160*144];
+			uint8_t bg[256*256];
+			uint8_t window[256*256];
 			uint32_t combined[160*144];
 
 			void step();
-			void create_bg();
+			void create_bg_tilemap();
+			void create_window_tilemap();
 		} ppu;
 
 		uint32_t *get_video() { return ppu.combined; }
-		bool bios_loaded;
+		bool bios_loaded = false;
 
 		static struct MMU
 		{
+			static inline std::ifstream rom;
 			static inline uint8_t memory[0x10000];
+			static inline struct
+			{
+				bool ram_enable;
+				uint8_t rom_bank_num;
+				uint8_t ram_bank_num;
+				uint8_t banking_mode;
+			} mbc1;
+
 			static uint8_t read8(uint16_t addr)
 			{
 				return memory[addr];
@@ -105,39 +127,92 @@ namespace Limeboy
 
 			static void write8(uint16_t addr, uint8_t value)
 			{
-				if (addr >= 0x8000)
+				memory[addr] = value;
+				return;
+
+				switch (addr)
 				{
-					switch (addr)
-					{
-						case 0xFF01:
-							if (memory[0xff02] == 0x81)
-							{
-								memory[addr] = value;
-								char c = memory[addr];
-								printf("%c", c);
-								memory[0xff02] = 0x0;
-							}
-							break;
+					case 0xFF01:
+						memory[addr] = value;
+						if (memory[0xff02] == 0x81)
+						{
+							// char c = memory[addr];
+							// printf("%c", c);
+							memory[0xff02] = 0x0;
+						}
+						break;
 
-						case 0xFF40:
-							printf("LCDC write %02X\n", value);
-							memory[addr] = value;
-							break;
+					case 0xFF40:
+						// printf("LCDC write %02X\n", value);
+						memory[addr] = value;
+						break;
 
-						case 0xFF44:
-							memory[addr] = 0;
-							break;
+					case 0xFF04:
+					case 0xFF44:
+						memory[addr] = 0;
+						break;
 
-						default:
-							memory[addr] = value;
-							break;
-					}
+					default:
+						switch (memory[0x0147])
+						{
+							default:
+							case 0x00: // No MBC
+								if (addr >= 0x8000) memory[addr] = value;
+								break;
+
+							case 0x01: // MBC1
+								bool switched_bank = false;
+
+								if (addr >= 0x0000 && addr <= 0x1FFF)
+								{
+									mbc1.ram_enable = (value & 0x0F) == 0x0A;
+									return;
+								}
+								else if (addr >= 0x2000 && addr <= 0x3FFF)
+								{
+									value = value == 0 ? 1 : value;
+									if (mbc1.rom_bank_num != value) { switched_bank = true; }
+									mbc1.rom_bank_num = value;
+								}
+								else if (addr >= 0x4000 && addr <= 0x5FFF)
+								{
+									if (mbc1.banking_mode == 0)
+									{
+										mbc1.rom_bank_num |= (value & 0b11) << 5;
+										switched_bank = true;
+									}
+									else
+									{
+										mbc1.ram_bank_num = value & 0b11;
+										return;
+									}
+								}
+								else if (addr >= 0x6000 && addr <= 0x7FFF)
+								{
+									mbc1.banking_mode = value & 1;
+									return;
+								}
+								else
+								{
+									memory[addr] = value;
+									return;
+								}
+
+								if (rom.is_open() & switched_bank)
+								{
+									printf("[MBC1] ROM bank: %02X\n", mbc1.rom_bank_num);
+									mmu.rom.seekg(0x4000*mbc1.rom_bank_num, std::ios::beg);
+									mmu.rom.read((char*)&mmu.memory[0x4000], 0x4000);
+								}
+								break;
+						}
+						break;
 				}
 			}
 
 			static void write16(uint16_t addr, uint16_t value)
 			{
-				if (addr >= 0x8000)
+				// if (addr >= 0x8000)
 				{
 					memory[addr+1] = (value & 0xFF00) >> 8;
 					memory[addr] = value & 0xFF;
@@ -145,9 +220,13 @@ namespace Limeboy
 			}
 		} mmu;
 
-		DMG()
+		DMG(bool cgb = false)
 		{
 			memset(mmu.memory, 0, sizeof(mmu.memory));
+		}
+		~DMG()
+		{
+			if (mmu.rom.is_open()) mmu.rom.close();
 		}
 
 		static inline bool must_log = false;
@@ -165,8 +244,17 @@ namespace Limeboy
 			}
 		}
 
+		int cpu_cycles = 1;
+		int ppu_cycles = 1;
+		int timer_cycles = 1;
+		int timer_div_cycles = 1;
 		void reset()
 		{
+			cpu_cycles = 1;
+			ppu_cycles = 1;
+			timer_cycles = 1;
+			timer_div_cycles = 1;
+
 			// clear RAM banks
 			memset(&mmu.memory[0x8000], 0, 0x2000*sizeof(uint8_t)); // VRAM
 			memset(&mmu.memory[0xA000], 0, 0x2000*sizeof(uint8_t)); // exRAM
@@ -211,6 +299,9 @@ namespace Limeboy
 				mmu.memory[0xFF4B] = 0x00;
 				mmu.memory[0xFFFF] = 0x00;
 
+				// membank controllers
+				mmu.mbc1 = {0};
+
 				// assume DMG boot ROM type
 				cpu.A = 0x01;
 				cpu.B = 0x00;
@@ -233,69 +324,84 @@ namespace Limeboy
 			}
 		}
 
-		size_t cpu_cycles = 0;
-		size_t ppu_cycles = 0;
-		// int lines = -1;
 		void step()
 		{
-			if (cpu_cycles == 0) {
-				/*if (lines >= 0)
-				{
-					if (lines < 100)
-					{
-						printf("A: %02X F: %02X B: %02X C: %02X D: %02X E: %02X H: %02X L: %02X SP: %04X PC: 00:%04X (%02X %02X %02X %02X)\n",
-							cpu.A, ((cpu.fZ << 7) | (cpu.fN << 6) | (cpu.fH << 5) | (cpu.fC << 4)), cpu.B, cpu.C, cpu.D, cpu.E, cpu.H, cpu.L,
-							cpu.SP, cpu.PC, mmu.memory[cpu.PC], mmu.memory[cpu.PC+1], mmu.memory[cpu.PC+2], mmu.memory[cpu.PC+3]);
-					}
-					lines++;
-				}*/
+			int instr_cycles = cpu.step();
+			// cpu.handle_interrupts();
+			return;
 
-				cpu_cycles += cpu.step();
-				cpu_cycles += cpu.handle_interrupts();
-
-				// if (lines < 0 && cpu.PC >= 0x0099)
-					// lines = 0;
-			}
-			else
-				cpu_cycles--;
-
-			if (ppu_cycles == 0) {
+			ppu_cycles += instr_cycles;
+			if (ppu_cycles >= 464) {
+				ppu_cycles -= 464;
 				ppu.step();
-				ppu_cycles += 456;
 			}
-			else
-				ppu_cycles--;
+
+			// Step timer
+			timer_div_cycles += instr_cycles;
+			if (timer_div_cycles >= 256) {
+				timer_div_cycles -= 256;
+				mmu.memory[0xFF04]++;
+			}
+
+			// if ((mmu.memory[0xFF07] & 0x04) == 0) return;
+
+			timer_cycles += instr_cycles;
+			int timer_freq = mmu.memory[0xFF07] & 0b11 ? 256
+						   : mmu.memory[0xFF07] & 0b10 ? 64
+						   : mmu.memory[0xFF07] & 0b01 ? 16
+						   : 1024;
+			if (timer_cycles >= timer_freq)
+			{
+				timer_cycles -= timer_freq;
+				if (mmu.memory[0xFF05] == 0xFF)
+				{
+					// Set to TMA value and poll interrupt
+					mmu.memory[0xFF05] = mmu.memory[0xFF06];
+					mmu.memory[0xFF0F] |= 0x04; // Timer interrupt signal
+				}
+				else
+					mmu.memory[0xFF05]++;
+			}
 		}
 
 		void run_frame()
 		{
-			for (int i = 0; i < 4194304 / 60; i++) {
-				step();
-			}
+			for (int i = 0; i < 69905; i++) step();
 		}
 
-		void load_binary(uint16_t addr, const uint8_t* file, size_t size = 0)
+		void load_file(uint16_t addr, const std::string &path, bool is_bootrom)
 		{
-			if (size == 0) { size = sizeof(file); }
-			if (size == sizeof(uint8_t)*0x100) { bios_loaded = true; }
-
-			// Clear volatile memory and copy ROM
-			memcpy(&mmu.memory[0], file, size);
-			// cpu.PC = addr;
-		}
-
-		void load_file(uint16_t addr, const char* path)
-		{
-			std::ifstream rom(path, std::ios::binary);
-			if (rom.is_open())
+			if (is_bootrom)
 			{
-				size_t size = static_cast<size_t>(rom.tellg());
-				if (size == sizeof(uint8_t)*0x100) { bios_loaded = true; }
+				std::ifstream bootrom(path.c_str(), std::ios::binary);
+				if (bootrom.is_open())
+				{
+					bios_loaded = true;
+					bootrom.seekg(0, std::ios::beg);
+					bootrom.read((char*)&mmu.memory[addr], 0x100);
+					bootrom.close();
+				}
+			}
+			else
+			{
+				if (mmu.rom.is_open())
+					mmu.rom.close();
 
-				rom.seekg(0, std::ios::beg);
-				rom.read((char*)&mmu.memory[0], size);
-				rom.close();
-				// cpu.PC = addr;
+				mmu.rom.open(path.c_str(), std::ios::in | std::ios::binary);
+				if (mmu.rom.is_open())
+				{
+					mmu.rom.seekg(0, std::ios::end);
+					int size = mmu.rom.tellg();
+
+					// Always read first 16KB ROM bank
+					mmu.rom.seekg(0, std::ios::beg);
+					mmu.rom.read((char*)&mmu.memory[addr], (size > 0x8000 ? 0x8000 : size));
+					switch (mmu.memory[0x0147])
+					{
+						case 0x00: mmu.mbc1.rom_bank_num = 1; printf("Loaded basic ROM\n"); break;
+						case 0x01: printf("Loaded MBC1 ROM\n"); break;
+					}
+				}
 			}
 		}
 	};
