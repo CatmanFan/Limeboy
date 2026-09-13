@@ -127,9 +127,6 @@ namespace Limeboy
 
 			static void write8(uint16_t addr, uint8_t value)
 			{
-				memory[addr] = value;
-				return;
-
 				switch (addr)
 				{
 					case 0xFF01:
@@ -197,7 +194,7 @@ namespace Limeboy
 									memory[addr] = value;
 									return;
 								}
-
+								
 								if (rom.is_open() & switched_bank)
 								{
 									printf("[MBC1] ROM bank: %02X\n", mbc1.rom_bank_num);
@@ -212,7 +209,7 @@ namespace Limeboy
 
 			static void write16(uint16_t addr, uint16_t value)
 			{
-				// if (addr >= 0x8000)
+				if (addr >= 0x8000)
 				{
 					memory[addr+1] = (value & 0xFF00) >> 8;
 					memory[addr] = value & 0xFF;
@@ -327,8 +324,7 @@ namespace Limeboy
 		void step()
 		{
 			int instr_cycles = cpu.step();
-			// cpu.handle_interrupts();
-			return;
+			cpu.handle_interrupts();
 
 			ppu_cycles += instr_cycles;
 			if (ppu_cycles >= 464) {
@@ -343,7 +339,7 @@ namespace Limeboy
 				mmu.memory[0xFF04]++;
 			}
 
-			// if ((mmu.memory[0xFF07] & 0x04) == 0) return;
+			if ((mmu.memory[0xFF07] & 0x04) == 0) return;
 
 			timer_cycles += instr_cycles;
 			int timer_freq = mmu.memory[0xFF07] & 0b11 ? 256

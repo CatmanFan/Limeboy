@@ -11,7 +11,7 @@
 #define USE_IMGUI
 // #define AGB_MODE
 #ifndef AGB_MODE
-#define USE_SINGLE_STEP_TESTS
+// #define USE_SINGLE_STEP_TESTS
 #endif
 
 #ifdef AGB_MODE
@@ -313,7 +313,8 @@ int main(int argc, char** argv)
 			ImGui::NewFrame();
 
 			// Create the ImGui interface
-			ImGui::Begin(" ", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize);
+			ImGui::SetNextWindowPos(ImVec2(5,5), ImGuiCond_FirstUseEver);
+			ImGui::Begin(" ", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
 				#ifdef USE_SINGLE_STEP_TESTS
 					if (ImGui::Button("Test")) { Run_Test(gameboy); }
 					ImGui::SameLine();
@@ -340,7 +341,8 @@ int main(int argc, char** argv)
 				#endif
 			ImGui::End();
 
-			ImGui::Begin("Viewer", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize);
+			ImGui::SetNextWindowPos(ImVec2(400,5), ImGuiCond_FirstUseEver);
+			ImGui::Begin("Viewer", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
 				#ifdef AGB_MODE
 				#else // DMG/CGB_MODE
 					#ifndef USE_SINGLE_STEP_TESTS
