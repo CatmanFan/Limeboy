@@ -217,7 +217,7 @@ namespace Limeboy
 			}
 		} mmu;
 
-		DMG(bool cgb = false)
+		DMG()
 		{
 			memset(mmu.memory, 0, sizeof(mmu.memory));
 		}
@@ -241,16 +241,16 @@ namespace Limeboy
 			}
 		}
 
-		int cpu_cycles = 1;
-		int ppu_cycles = 1;
-		int timer_cycles = 1;
-		int timer_div_cycles = 1;
+		int cpu_cycles = 0;
+		int ppu_cycles = 0;
+		int timer_cycles = 0;
+		int timer_div_cycles = 0;
 		void reset()
 		{
-			cpu_cycles = 1;
-			ppu_cycles = 1;
-			timer_cycles = 1;
-			timer_div_cycles = 1;
+			cpu_cycles = 0;
+			ppu_cycles = 0;
+			timer_cycles = 0;
+			timer_div_cycles = 0;
 
 			// clear RAM banks
 			memset(&mmu.memory[0x8000], 0, 0x2000*sizeof(uint8_t)); // VRAM
@@ -323,46 +323,62 @@ namespace Limeboy
 
 		void step()
 		{
-			int instr_cycles = cpu.step();
-			cpu.handle_interrupts();
+			if (cpu_cycles > 0) { cpu_cycles--; }
+			if (ppu_cycles > 0) { ppu_cycles--; }
+			if (timer_div_cycles > 0) { timer_div_cycles--; }
+			if (timer_cycles > 0) { timer_cycles--; }
 
-			ppu_cycles += instr_cycles;
-			if (ppu_cycles >= 464) {
-				ppu_cycles -= 464;
+			if (cpu_cycles <= 0)
+			{
+				cpu_cycles += cpu.step();
+				cpu.handle_interrupts();
+			}
+
+			if (ppu_cycles <= 0)
+			{
+				ppu_cycles += 464;
 				ppu.step();
 			}
 
-			// Step timer
-			timer_div_cycles += instr_cycles;
-			if (timer_div_cycles >= 256) {
-				timer_div_cycles -= 256;
+			if (timer_div_cycles <= 0)
+			{
+				timer_div_cycles += 256;
 				mmu.memory[0xFF04]++;
 			}
 
-			if ((mmu.memory[0xFF07] & 0x04) == 0) return;
-
-			timer_cycles += instr_cycles;
-			int timer_freq = mmu.memory[0xFF07] & 0b11 ? 256
-						   : mmu.memory[0xFF07] & 0b10 ? 64
-						   : mmu.memory[0xFF07] & 0b01 ? 16
-						   : 1024;
-			if (timer_cycles >= timer_freq)
+			if (timer_cycles <= 0)
 			{
-				timer_cycles -= timer_freq;
-				if (mmu.memory[0xFF05] == 0xFF)
+				timer_cycles += mmu.memory[0xFF07] & 0b11 ? 256
+							  : mmu.memory[0xFF07] & 0b10 ? 64
+							  : mmu.memory[0xFF07] & 0b01 ? 16
+							  : 1024;
+
+				if ((mmu.memory[0xFF07] & 0x04) == 0)
 				{
-					// Set to TMA value and poll interrupt
-					mmu.memory[0xFF05] = mmu.memory[0xFF06];
-					mmu.memory[0xFF0F] |= 0x04; // Timer interrupt signal
+					if (mmu.memory[0xFF05] == 0xFF)
+					{
+						// Set to TMA value and poll interrupt
+						mmu.memory[0xFF05] = mmu.memory[0xFF06];
+						mmu.memory[0xFF0F] |= 0x04; // Timer interrupt signal
+					}
+					else
+						mmu.memory[0xFF05]++;
 				}
-				else
-					mmu.memory[0xFF05]++;
+			}
+
+			// Unload boot ROM if needed to allow space for interrupt vectors
+			if (!bios_loaded) return;
+			if (cpu.PC >= 0x100)
+			{
+				mmu.rom.seekg(0, std::ios::beg);
+				mmu.rom.read((char*)&mmu.memory[0], 0x8000);
+				bios_loaded = false;
 			}
 		}
 
 		void run_frame()
 		{
-			for (int i = 0; i < 69905; i++) step();
+			for (int i = 0; i < 70221; i++) step();
 		}
 
 		void load_file(uint16_t addr, const std::string &path, bool is_bootrom)

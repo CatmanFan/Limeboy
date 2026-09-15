@@ -8,26 +8,18 @@ size_t Limeboy::DMG::CPU::handle_interrupts()
 
 	for (int i = 0; i < 5; i++)
 	{
-		uint8_t mask = i == 4 ? 0x10
-					 : i == 3 ? 0x08
-					 : i == 2 ? 0x04
-					 : i == 1 ? 0x02
-					 : 0x01;
+		uint8_t mask = 0x01 << i;
 
 		if ((DMG::mmu.memory[0xFFFF] & mask) && (DMG::mmu.memory[0xFF0F] & mask))
 		{
-			printf("[INT] %s\n", i == 4 ? "Joypad"
-							 : i == 3 ? "Serial"
-							 : i == 2 ? "Timer"
-							 : i == 1 ? "LCD"
-							 : "VBlank");
+			printf("[INT] %s\n", i == 4 ? "Joypad" : i == 3 ? "Serial" : i == 2 ? "Timer" : i == 1 ? "LCD" : "VBlank");
 
 			DMG::mmu.memory[0xFF0F] &= ~mask;
 			fIME = false;
 			fHALT = false;
 
 			write_SP_u16(PC);
-			PC = i == 4 ? 0x60 : i == 3 ? 0x58 : i == 2 ? 0x50 : i == 1 ? 0x48 : 0x40; // TO-DO
+			PC = 0x40 + (i * 0x08);
 
 			return 20;
 		}
