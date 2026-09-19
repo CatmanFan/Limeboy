@@ -9,40 +9,57 @@ using namespace Limeboy;
 								DMG::mmu.write8(SP+1, value >> 8 & 0xFF); \
 								DMG::mmu.write8(SP, value & 0xFF);
 
+#define IF	DMG::mmu.memory[0xFF0F]
+#define IE	DMG::mmu.memory[0xFFFF]
+
 size_t Limeboy::DMG::CPU::handle_interrupts()
 {
-	if (!fIME || !DMG::mmu.memory[0xFF0F]) return 0;
-
-	size_t cycles = 0;
-
 	for (int i = 0; i < 5; i++)
 	{
-		uint8_t mask = 0x01 << i;
-
-		if ((DMG::mmu.memory[0xFFFF] & mask) && (DMG::mmu.memory[0xFF0F] & mask))
+		const uint8_t mask = 1 << i;
+		if ((IF & IE) & mask)
 		{
-			printf("[INT] %s\n", i == 4 ? "Joypad" : i == 3 ? "Serial" : i == 2 ? "Timer" : i == 1 ? "STAT" : "VBlank");
-			DMG::mmu.memory[0xFF0F] &= ~mask;
-			DMG::tick_hardware(4);
-
 			fHALT = false;
-			fIME = false;
-			cycles += 20;
+			if (fIME)
+			{
+				IF &= ~mask;
 
-			write_SP_u16(PC);
-			PC = 0x40 + (i * 0x08);
+				// Wait for 2 M-cycles
+				DMG::tick_hardware(8);
+
+				// Push PC to stack (consumes 2 M-cycles)
+				SP--;
+				DMG::mmu.write8(SP, PC >> 8 & 0xFF);
+				SP--;
+				DMG::mmu.write8(SP, PC & 0xFF);
+
+				// Set PC to interrupt handler (consumes another M-cycle)
+				PC = 0x40 + (i * 0x08);
+				DMG::tick_hardware(4);
+
+				printf("[INT] %s\n", i == 4 ? "Joypad" : i == 3 ? "Serial" : i == 2 ? "Timer" : i == 1 ? "STAT" : "VBlank");
+				return 20;
+			}
 		}
 	}
 
-	return cycles;
+	return 0;
 }
 
 size_t Limeboy::DMG::CPU::run()
 {
-	if (fHALT && (fIME || (DMG::mmu.memory[0xFF0F] & DMG::mmu.memory[0xFFFF]) == 0)) { DMG::tick_hardware(4); return 4; }
-	// if (fHALT) return;
+	if (fHALT && (fIME || (IF & IE & 0x1F) == 0)) { DMG::tick_hardware(4); return 4; }
 
-	uint8_t opcode = DMG::mmu.read8(PC++);
+	uint8_t opcode;
+	if (fHALT)
+	{
+		opcode = DMG::mmu.read8(PC);
+		fHALT = false;
+		printf("HALT bug\n");
+	} else
+	{
+		opcode = DMG::mmu.read8(PC++);
+	}
 	DMG::tick_hardware(4);
 
 	switch (opcode)
@@ -50,7 +67,20 @@ size_t Limeboy::DMG::CPU::run()
 		// unclassified
 		// ***************************************************************************************
 		case 0x00: DMG::log("NOP"); return 4;
-		case 0x10: DMG::log("STOP"); fSTOP = true; return 4;
+		case 0x10:
+			{
+				DMG::log("STOP");
+				// Button not held (JOYP), speed switch not requested (KEY1)
+				fSTOP = true;
+				if ((IE & IF) != 0)
+				{
+					DMG::mmu.read8(PC++);
+					DMG::tick_hardware(4);
+					return 8;
+				}
+				mmu.memory[0xFF04] = 0; // reset DIV
+				return 4;
+			}
 		case 0xFB: DMG::log("EI"); fIME = true; return 4;
 		case 0xF3: DMG::log("DI"); fIME = false; return 4;
 		case 0x37: DMG::log("SCF"); fN = false; fH = false; fC = true; return 4;
@@ -699,17 +729,20 @@ size_t Limeboy::DMG::CPU::run()
 		// POP r16
 		// ***************************************************************************************
 		// no flags changed for all following operations
-		case 0xC1: { DMG::log("POP BC"); C = DMG::mmu.memory[SP++]; DMG::tick_hardware(4); B = DMG::mmu.memory[SP++]; DMG::tick_hardware(4); return 12; }
-		case 0xD1: { DMG::log("POP DE"); E = DMG::mmu.memory[SP++]; DMG::tick_hardware(4); D = DMG::mmu.memory[SP++]; DMG::tick_hardware(4); return 12; }
-		case 0xE1: { DMG::log("POP HL"); L = DMG::mmu.memory[SP++]; DMG::tick_hardware(4); H = DMG::mmu.memory[SP++]; DMG::tick_hardware(4); return 12; }
+		case 0xC1: { DMG::log("POP BC"); C = DMG::mmu.read8(SP++); DMG::tick_hardware(4); B = DMG::mmu.read8(SP++); DMG::tick_hardware(4); return 12; }
+		case 0xD1: { DMG::log("POP DE"); E = DMG::mmu.read8(SP++); DMG::tick_hardware(4); D = DMG::mmu.read8(SP++); DMG::tick_hardware(4); return 12; }
+		case 0xE1: { DMG::log("POP HL"); L = DMG::mmu.read8(SP++); DMG::tick_hardware(4); H = DMG::mmu.read8(SP++); DMG::tick_hardware(4); return 12; }
 		case 0xF1: {
 					 DMG::log("POP AF");
 
-					 fZ = DMG::mmu.memory[SP] & 0x80; fN = DMG::mmu.memory[SP] & 0x40; fH = DMG::mmu.memory[SP] & 0x20; fC = DMG::mmu.memory[SP] & 0x10;
+					 fZ = DMG::mmu.memory[SP] & 0x80;
+					 fN = DMG::mmu.memory[SP] & 0x40;
+					 fH = DMG::mmu.memory[SP] & 0x20;
+					 fC = DMG::mmu.memory[SP] & 0x10;
 					 SP++;
 					 DMG::tick_hardware(4);
 
-					 A = DMG::mmu.memory[SP++];
+					 A = DMG::mmu.read8(SP++);
 					 DMG::tick_hardware(4);
 
 					 return 12;
@@ -1160,8 +1193,8 @@ size_t Limeboy::DMG::CPU::run()
 		case 0xF4:
 		case 0xFC:
 		case 0xFD:
-			printf("Illegal opcode %02X at $%04X.\n", opcode, PC);
-			assert(0);
+			printf("Illegal opcode %02X at $%04X, exiting.\n", opcode, PC);
+			exit(0);
 			return 4;
 	}
 }

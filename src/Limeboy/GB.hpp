@@ -80,7 +80,13 @@ namespace Limeboy
 
 			static uint8_t read8(uint16_t addr)
 			{
-				return memory[addr];
+				// Access denied if VRAM/OAM is being accessed by PPU
+				if (addr >= 0x8000 && addr <= 0x9FFF && (DMG::mmu.memory[0xFF41] & 0b11) == 3)
+					return 0xFF;
+				else if (addr >= 0xFE00 && addr <= 0xFE9F && (DMG::mmu.memory[0xFF41] & 0b11) >= 2)
+					return 0xFF;
+				else
+					return memory[addr];
 			}
 
 			static void write8(uint16_t addr, uint8_t value)
@@ -89,11 +95,11 @@ namespace Limeboy
 				{
 					case 0xFF01:
 						memory[addr] = value;
-						if (memory[0xff02] == 0x81)
+						if (memory[0xFF02] == 0x81)
 						{
 							// char c = memory[addr];
 							// printf("%c", c);
-							memory[0xff02] = 0x0;
+							memory[0xFF02] = 0x0;
 						}
 						break;
 
@@ -108,6 +114,10 @@ namespace Limeboy
 						break;
 
 					default:
+						// Access denied if VRAM/OAM is being accessed by PPU
+						if (addr >= 0x8000 && addr <= 0x9FFF && (DMG::mmu.memory[0xFF41] & 0b11) == 3) return;
+						if (addr >= 0xFE00 && addr <= 0xFE9F && (DMG::mmu.memory[0xFF41] & 0b11) >= 2) return;
+
 						switch (memory[0x0147])
 						{
 							default:
@@ -277,6 +287,7 @@ namespace Limeboy
 			while (cycles > 0)
 			{
 				cycles--;
+				cycles += cpu.handle_interrupts();
 
 				if (ppu_cycles > 0) { ppu_cycles--; }
 				if (ppu_cycles <= 0)
@@ -317,6 +328,7 @@ namespace Limeboy
 
 		void step()
 		{
+			cpu.handle_interrupts();
 			cpu.run();
 
 			// Unload boot ROM if needed to allow space for interrupt vectors
@@ -333,6 +345,7 @@ namespace Limeboy
 		{
 			for (int cycles = 0; cycles < 70224;)
 			{
+				cycles += cpu.handle_interrupts();
 				cycles += cpu.run();
 
 				// Unload boot ROM if needed to allow space for interrupt vectors
