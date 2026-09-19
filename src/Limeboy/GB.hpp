@@ -19,49 +19,13 @@ namespace Limeboy
 			bool fZ, fN, fH, fC;
 			bool fIME, fHALT, fSTOP;
 
-			uint16_t get_AF() { return (A << 8) | (fZ << 7) | (fN << 6) | (fH << 5) | (fC << 4); }
-			uint16_t get_BC() { return (B << 8) | C; }
-			uint16_t get_DE() { return (D << 8) | E; }
-			uint16_t get_HL() { return (H << 8) | L; }
-
-			void set_AF(uint16_t value) { A = value >> 8 & 0xFF; fZ = value & 0x80; fN = value & 0x40; fH = value & 0x20; fC = value & 0x10; }
-			void set_BC(uint16_t value) { B = value >> 8 & 0xFF; C = value & 0xFF; }
-			void set_DE(uint16_t value) { D = value >> 8 & 0xFF; E = value & 0xFF; }
-			void set_HL(uint16_t value) { H = value >> 8 & 0xFF; L = value & 0xFF; }
-
-			uint8_t read_SP_u8()
+			void raise_irq(uint8_t value)
 			{
-				uint8_t byte = DMG::mmu.memory[SP]; SP++;
-				return byte;
-			}
-			uint16_t read_SP_u16()
-			{
-				uint8_t LSB = DMG::mmu.memory[SP]; SP++;
-				uint8_t MSB = DMG::mmu.memory[SP]; SP++;
-				return (MSB << 8) | LSB;
-			}
-			void write_SP_u8(uint8_t value)
-			{
-				SP--; DMG::mmu.memory[SP] = value;
-			}
-			void write_SP_u16(uint16_t value)
-			{
-				SP--; DMG::mmu.memory[SP] = (value & 0xFF00) >> 8;
-				SP--; DMG::mmu.memory[SP] = value & 0xFF;
+				// fIME = true;
+				DMG::mmu.memory[0xFF0F] |= value;
 			}
 
-			uint16_t get_PC(size_t value = 1)
-			{
-				if (fHALT) { value = 0; fHALT = false; }
-				return PC + value;
-			}
-			void inc_PC(size_t value = 1)
-			{
-				if (fHALT) { value = 0; fHALT = false; }
-				PC += value;
-			}
-
-			size_t step();
+			size_t run();
 			size_t handle_interrupts();
 
 			CPU()
@@ -85,7 +49,7 @@ namespace Limeboy
 			}
 		} cpu;
 
-		struct PPU
+		static inline struct PPU
 		{
 			size_t frame;
 			bool y_cond;
@@ -95,14 +59,14 @@ namespace Limeboy
 			uint32_t combined[160*144];
 
 			void step();
-			void create_bg_tilemap();
-			void create_window_tilemap();
+			void create_bg_tilemap(size_t scanline);
+			void create_window_tilemap(size_t scanline);
 		} ppu;
 
 		uint32_t *get_video() { return ppu.combined; }
 		bool bios_loaded = false;
 
-		static struct MMU
+		static inline struct MMU
 		{
 			static inline std::ifstream rom;
 			static inline uint8_t memory[0x10000];
@@ -117,12 +81,6 @@ namespace Limeboy
 			static uint8_t read8(uint16_t addr)
 			{
 				return memory[addr];
-			}
-
-			static uint16_t read16(uint16_t addr)
-			{
-				// GameBoy binary data is little-endian !!! Do not make this mistake
-				return (memory[addr+1] << 8) | memory[addr];
 			}
 
 			static void write8(uint16_t addr, uint8_t value)
@@ -205,15 +163,8 @@ namespace Limeboy
 						}
 						break;
 				}
-			}
 
-			static void write16(uint16_t addr, uint16_t value)
-			{
-				if (addr >= 0x8000)
-				{
-					memory[addr+1] = (value & 0xFF00) >> 8;
-					memory[addr] = value & 0xFF;
-				}
+				DMG::tick_hardware(4);
 			}
 		} mmu;
 
@@ -241,10 +192,10 @@ namespace Limeboy
 			}
 		}
 
-		int cpu_cycles = 0;
-		int ppu_cycles = 0;
-		int timer_cycles = 0;
-		int timer_div_cycles = 0;
+		static inline int cpu_cycles = 0;
+		static inline int ppu_cycles = 0;
+		static inline int timer_cycles = 0;
+		static inline int timer_div_cycles = 0;
 		void reset()
 		{
 			cpu_cycles = 0;
@@ -321,50 +272,52 @@ namespace Limeboy
 			}
 		}
 
-		void step()
+		static void tick_hardware(int cycles)
 		{
-			if (cpu_cycles > 0) { cpu_cycles--; }
-			if (ppu_cycles > 0) { ppu_cycles--; }
-			if (timer_div_cycles > 0) { timer_div_cycles--; }
-			if (timer_cycles > 0) { timer_cycles--; }
-
-			if (cpu_cycles <= 0)
+			while (cycles > 0)
 			{
-				cpu_cycles += cpu.step();
-				cpu.handle_interrupts();
-			}
+				cycles--;
 
-			if (ppu_cycles <= 0)
-			{
-				ppu_cycles += 464;
-				ppu.step();
-			}
-
-			if (timer_div_cycles <= 0)
-			{
-				timer_div_cycles += 256;
-				mmu.memory[0xFF04]++;
-			}
-
-			if (timer_cycles <= 0)
-			{
-				timer_cycles += mmu.memory[0xFF07] & 0b11 ? 256
-							  : mmu.memory[0xFF07] & 0b10 ? 64
-							  : mmu.memory[0xFF07] & 0b01 ? 16
-							  : 1024;
-
-				if ((mmu.memory[0xFF07] & 0x04) == 0)
+				if (ppu_cycles > 0) { ppu_cycles--; }
+				if (ppu_cycles <= 0)
 				{
-					if (mmu.memory[0xFF05] == 0xFF)
+					ppu_cycles += 464;
+					ppu.step();
+				}
+
+				if (timer_div_cycles > 0) { timer_div_cycles--; }
+				if (timer_div_cycles <= 0)
+				{
+					timer_div_cycles += 256;
+					mmu.memory[0xFF04]++;
+				}
+
+				if (timer_cycles > 0) { timer_cycles--; }
+				if (timer_cycles <= 0)
+				{
+					timer_cycles += mmu.memory[0xFF07] & 0b11 ? 256
+								  : mmu.memory[0xFF07] & 0b10 ? 64
+								  : mmu.memory[0xFF07] & 0b01 ? 16
+								  : 1024;
+
+					if ((mmu.memory[0xFF07] & 0x04) == 0)
 					{
-						// Set to TMA value and poll interrupt
-						mmu.memory[0xFF05] = mmu.memory[0xFF06];
-						mmu.memory[0xFF0F] |= 0x04; // Timer interrupt signal
+						if (mmu.memory[0xFF05] == 0xFF)
+						{
+							// Set to TMA value and poll Timer interrupt
+							mmu.memory[0xFF05] = mmu.memory[0xFF06];
+							cpu.raise_irq(0x04);
+						}
+						else
+							mmu.memory[0xFF05]++;
 					}
-					else
-						mmu.memory[0xFF05]++;
 				}
 			}
+		}
+
+		void step()
+		{
+			cpu.run();
 
 			// Unload boot ROM if needed to allow space for interrupt vectors
 			if (!bios_loaded) return;
@@ -378,7 +331,19 @@ namespace Limeboy
 
 		void run_frame()
 		{
-			for (int i = 0; i < 70221; i++) step();
+			for (int cycles = 0; cycles < 70224;)
+			{
+				cycles += cpu.run();
+
+				// Unload boot ROM if needed to allow space for interrupt vectors
+				if (!bios_loaded) continue;
+				if (cpu.PC >= 0x100)
+				{
+					mmu.rom.seekg(0, std::ios::beg);
+					mmu.rom.read((char*)&mmu.memory[0], 0x8000);
+					bios_loaded = false;
+				}
+			}
 		}
 
 		void load_file(uint16_t addr, const std::string &path, bool is_bootrom)
@@ -403,7 +368,7 @@ namespace Limeboy
 				if (mmu.rom.is_open())
 				{
 					mmu.rom.seekg(0, std::ios::end);
-					int size = mmu.rom.tellg();
+					size_t size = static_cast<size_t>(mmu.rom.tellg());
 
 					// Always read first 16KB ROM bank
 					mmu.rom.seekg(0, std::ios::beg);
