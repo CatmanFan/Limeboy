@@ -5,7 +5,6 @@
 #include <cstdlib>
 #include <cstdint>
 #include <cassert>
-#include <stdarg.h>
 
 namespace Limeboy
 {
@@ -13,11 +12,24 @@ namespace Limeboy
 	{
 		static inline struct CPU
 		{
-			uint8_t A, B, C, D, E, H, L;
-			uint16_t SP;
+			static inline uint8_t A = 0;
+			static inline uint8_t B = 0;
+			static inline uint8_t C = 0;
+			static inline uint8_t D = 0;
+			static inline uint8_t E = 0;
+			static inline uint8_t H = 0;
+			static inline uint8_t L = 0;
+			static inline uint16_t SP = 0;
 			static inline uint16_t PC = 0;
-			bool fZ, fN, fH, fC;
-			bool fIME, fHALT, fSTOP;
+
+			static inline bool fZ = false;
+			static inline bool fN = false;
+			static inline bool fH = false;
+			static inline bool fC = false;
+
+			static inline bool fIME = false;
+			static inline bool fHALT = false;
+			static inline bool fSTOP = false;
 
 			void raise_irq(uint8_t value)
 			{
@@ -27,26 +39,6 @@ namespace Limeboy
 
 			size_t run();
 			size_t handle_interrupts();
-
-			CPU()
-			{
-				A = 0;
-				B = 0;
-				C = 0;
-				D = 0;
-				E = 0;
-				H = 0;
-				L = 0;
-				SP = 0;
-				PC = 0;
-				fZ = false;
-				fN = false;
-				fH = false;
-				fC = false;
-				fIME = false;
-				fHALT = false;
-				fSTOP = false;
-			}
 		} cpu;
 
 		static inline struct PPU
@@ -59,8 +51,7 @@ namespace Limeboy
 			uint32_t combined[160*144];
 
 			void step();
-			void create_bg_tilemap(size_t scanline);
-			void create_window_tilemap(size_t scanline);
+			void create_bg_window_tilemap(size_t scanline, bool isWindow);
 		} ppu;
 
 		uint32_t *get_video() { return ppu.combined; }
@@ -78,129 +69,24 @@ namespace Limeboy
 				uint8_t banking_mode;
 			} mbc1;
 
-			static uint8_t read8(uint16_t addr)
+			uint8_t read8(uint16_t addr);
+			void write8(uint16_t addr, uint8_t value);
+
+			MMU()
 			{
-				// Access denied if VRAM/OAM is being accessed by PPU
-				if (addr >= 0x8000 && addr <= 0x9FFF && (DMG::mmu.memory[0xFF41] & 0b11) == 3)
-					return 0xFF;
-				else if (addr >= 0xFE00 && addr <= 0xFE9F && (DMG::mmu.memory[0xFF41] & 0b11) >= 2)
-					return 0xFF;
-				else
-					return memory[addr];
+				memset(mmu.memory, 0, sizeof(mmu.memory));
 			}
 
-			static void write8(uint16_t addr, uint8_t value)
+			~MMU()
 			{
-				switch (addr)
-				{
-					case 0xFF01:
-						memory[addr] = value;
-						if (memory[0xFF02] == 0x81)
-						{
-							// char c = memory[addr];
-							// printf("%c", c);
-							memory[0xFF02] = 0x0;
-						}
-						break;
-
-					case 0xFF40:
-						// printf("LCDC write %02X\n", value);
-						memory[addr] = value;
-						break;
-
-					case 0xFF04:
-					case 0xFF44:
-						memory[addr] = 0;
-						break;
-
-					default:
-						// Access denied if VRAM/OAM is being accessed by PPU
-						if (addr >= 0x8000 && addr <= 0x9FFF && (DMG::mmu.memory[0xFF41] & 0b11) == 3) return;
-						if (addr >= 0xFE00 && addr <= 0xFE9F && (DMG::mmu.memory[0xFF41] & 0b11) >= 2) return;
-
-						switch (memory[0x0147])
-						{
-							default:
-							case 0x00: // No MBC
-								if (addr >= 0x8000) memory[addr] = value;
-								break;
-
-							case 0x01: // MBC1
-								bool switched_bank = false;
-
-								if (addr >= 0x0000 && addr <= 0x1FFF)
-								{
-									mbc1.ram_enable = (value & 0x0F) == 0x0A;
-									return;
-								}
-								else if (addr >= 0x2000 && addr <= 0x3FFF)
-								{
-									value = value == 0 ? 1 : value;
-									if (mbc1.rom_bank_num != value) { switched_bank = true; }
-									mbc1.rom_bank_num = value;
-								}
-								else if (addr >= 0x4000 && addr <= 0x5FFF)
-								{
-									if (mbc1.banking_mode == 0)
-									{
-										mbc1.rom_bank_num |= (value & 0b11) << 5;
-										switched_bank = true;
-									}
-									else
-									{
-										mbc1.ram_bank_num = value & 0b11;
-										return;
-									}
-								}
-								else if (addr >= 0x6000 && addr <= 0x7FFF)
-								{
-									mbc1.banking_mode = value & 1;
-									return;
-								}
-								else
-								{
-									memory[addr] = value;
-									return;
-								}
-								
-								if (rom.is_open() & switched_bank)
-								{
-									printf("[MBC1] ROM bank: %02X\n", mbc1.rom_bank_num);
-									mmu.rom.seekg(0x4000*mbc1.rom_bank_num, std::ios::beg);
-									mmu.rom.read((char*)&mmu.memory[0x4000], 0x4000);
-								}
-								break;
-						}
-						break;
-				}
-
-				DMG::tick_hardware(4);
+				if (mmu.rom.is_open()) mmu.rom.close();
 			}
 		} mmu;
 
-		DMG()
-		{
-			memset(mmu.memory, 0, sizeof(mmu.memory));
-		}
-		~DMG()
-		{
-			if (mmu.rom.is_open()) mmu.rom.close();
-		}
+		DMG() {}
+		~DMG() {}
 
 		static inline bool must_log = false;
-		static void log(const char* fmt, ...)
-		{
-			if (must_log)
-			{
-				// Copy arguments to string and allocate buffer
-				char szBuff[512];
-				va_list args;
-				va_start(args, fmt);
-				vsnprintf(szBuff, sizeof(szBuff), fmt, args);
-				va_end(args);
-				printf("[%04X] %s\n", cpu.PC, szBuff);
-			}
-		}
 
 		static inline int cpu_cycles = 0;
 		static inline int ppu_cycles = 0;
@@ -224,38 +110,8 @@ namespace Limeboy
 				cpu = CPU();
 			else
 			{
-				// registers
-				mmu.memory[0xFF05] = 0x00;
-				mmu.memory[0xFF06] = 0x00;
-				mmu.memory[0xFF07] = 0x00;
-				mmu.memory[0xFF10] = 0x80;
-				mmu.memory[0xFF11] = 0xBF;
-				mmu.memory[0xFF12] = 0xF3;
-				mmu.memory[0xFF14] = 0xBF;
-				mmu.memory[0xFF16] = 0x3F;
-				mmu.memory[0xFF17] = 0x00;
-				mmu.memory[0xFF19] = 0xBF;
-				mmu.memory[0xFF1A] = 0x7F;
-				mmu.memory[0xFF1B] = 0xFF;
-				mmu.memory[0xFF1C] = 0x9F;
-				mmu.memory[0xFF1E] = 0xBF;
-				mmu.memory[0xFF20] = 0xFF;
-				mmu.memory[0xFF21] = 0x00;
-				mmu.memory[0xFF22] = 0x00;
-				mmu.memory[0xFF23] = 0xBF;
-				mmu.memory[0xFF24] = 0x77;
-				mmu.memory[0xFF25] = 0xF3;
-				mmu.memory[0xFF26] = 0xF1;
-				mmu.memory[0xFF40] = 0x91;
-				mmu.memory[0xFF42] = 0x00;
-				mmu.memory[0xFF43] = 0x00;
-				mmu.memory[0xFF45] = 0x00;
-				mmu.memory[0xFF47] = 0xFC;
-				mmu.memory[0xFF48] = 0xFF;
-				mmu.memory[0xFF49] = 0xFF;
-				mmu.memory[0xFF4A] = 0x00;
-				mmu.memory[0xFF4B] = 0x00;
-				mmu.memory[0xFFFF] = 0x00;
+				// hardware registers
+				memset(&mmu.memory[0xFF04], 0, 0xFFFF-0xFF04);
 
 				// membank controllers
 				mmu.mbc1 = {0};
@@ -284,45 +140,55 @@ namespace Limeboy
 
 		static void tick_hardware(int cycles)
 		{
-			while (cycles > 0)
+			for (; cycles > 0; cycles--)
 			{
-				cycles--;
-				cycles += cpu.handle_interrupts();
-
 				if (ppu_cycles > 0) { ppu_cycles--; }
 				if (ppu_cycles <= 0)
 				{
-					ppu_cycles += 464;
+					ppu_cycles += 456;
 					ppu.step();
 				}
+
+				#define DIV mmu.memory[0xFF04]
+				#define TIMA mmu.memory[0xFF05]
+				#define TMA mmu.memory[0xFF06]
+				#define TAC mmu.memory[0xFF07]
 
 				if (timer_div_cycles > 0) { timer_div_cycles--; }
 				if (timer_div_cycles <= 0)
 				{
 					timer_div_cycles += 256;
-					mmu.memory[0xFF04]++;
+					DIV++;
 				}
 
 				if (timer_cycles > 0) { timer_cycles--; }
 				if (timer_cycles <= 0)
 				{
-					timer_cycles += mmu.memory[0xFF07] & 0b11 ? 256
-								  : mmu.memory[0xFF07] & 0b10 ? 64
-								  : mmu.memory[0xFF07] & 0b01 ? 16
-								  : 1024;
-
-					if ((mmu.memory[0xFF07] & 0x04) == 0)
+					switch (TAC & 0b11)
 					{
-						if (mmu.memory[0xFF05] == 0xFF)
+						case 0: timer_cycles += 1024; break;
+						case 1: timer_cycles += 16; break;
+						case 2: timer_cycles += 64; break;
+						case 3: timer_cycles += 256; break;
+					}
+
+					if (TAC & 0b100)
+					{
+						if (TIMA == 0xFF)
 						{
 							// Set to TMA value and poll Timer interrupt
-							mmu.memory[0xFF05] = mmu.memory[0xFF06];
-							cpu.raise_irq(0x04);
+							TIMA = TMA;
+							cpu.raise_irq(0b00100);
 						}
 						else
-							mmu.memory[0xFF05]++;
+							TIMA++;
 					}
 				}
+
+				#undef TAC
+				#undef TMA
+				#undef TIMA
+				#undef DIV
 			}
 		}
 

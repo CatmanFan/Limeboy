@@ -22,6 +22,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE src)
 target_sources(${PROJECT_NAME} PRIVATE
 	src/Limeboy/GB.hpp
 	src/Limeboy/gb/CPU.cpp
+	src/Limeboy/gb/MMU.cpp
 	src/Limeboy/gb/PPU.cpp
 )
 

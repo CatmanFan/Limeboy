@@ -279,17 +279,17 @@ int main(int argc, char** argv)
 						do { gameboy.step(); } while (gameboy.cpu_cycles > 1);
 					#endif
 					}
-					// register to numpad
-					// chip8.numpad[0x0] = e.key.keysym.sym == SDLK_0 && e.key.state == SDL_PRESSED ? 1 : 0;
 					break;
             }
         }
 
 		#ifndef USE_SINGLE_STEP_TESTS
-			static bool active = true;
 			#ifdef AGB_MODE
+				static bool active = false;
 			#else // DMG/CGB_MODE
+				static bool active = true;
 				gameboy.must_log = !active;
+
 				if (active)
 				{
 					// const auto t1 = std::chrono::steady_clock::now();
@@ -313,8 +313,32 @@ int main(int argc, char** argv)
 			ImGui::NewFrame();
 
 			// Create the ImGui interface
-			ImGui::SetNextWindowPos(ImVec2(5,5), ImGuiCond_FirstUseEver);
-			ImGui::Begin(" ", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
+			ImGui::SetNextWindowPos(ImVec2(152,12), ImGuiCond_FirstUseEver);
+			ImGui::Begin("Information", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
+				#ifdef AGB_MODE
+					static MemoryEditor mem_editor;
+
+					ImGui::Separator();
+				#else // DMG/CGB_MODE
+					#ifndef USE_SINGLE_STEP_TESTS
+					SDL_UpdateTexture(framebuffer, NULL, gameboy.get_video(), 160*sizeof(uint32_t));
+					ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(160, 144));
+					ImGui::Separator();
+					#endif
+
+					ImGui::Text("SP: %04X  PC: %04X", gameboy.cpu.SP, gameboy.cpu.PC);
+					ImGui::Text("A:  %02X    B:  %02X", gameboy.cpu.A, gameboy.cpu.B);
+					ImGui::Text("C:  %02X    D:  %02X", gameboy.cpu.C, gameboy.cpu.D);
+					ImGui::Text("E:  %02X    H:  %02X", gameboy.cpu.E, gameboy.cpu.H);
+					ImGui::Text("L:  %02X    F:  %s%s%s%s", gameboy.cpu.L, gameboy.cpu.fZ ? "Z" : "-", gameboy.cpu.fN ? "N" : "-", gameboy.cpu.fH ? "H" : "-", gameboy.cpu.fC ? "C" : "-");
+					ImGui::Text("IME: %s  HALT: %s", gameboy.cpu.fIME ? "yes" : "no", gameboy.cpu.fHALT ? "yes" : "no");
+
+					// static MemoryEditor mem_editor;
+					// mem_editor.DrawWindow("Memory Editor", gameboy.mmu.memory, 0x10000);
+
+					ImGui::Separator();
+				#endif
+
 				#ifdef USE_SINGLE_STEP_TESTS
 					if (ImGui::Button("Test")) { Run_Test(gameboy); }
 					ImGui::SameLine();
@@ -338,34 +362,6 @@ int main(int argc, char** argv)
 						gameboy.reset();
 					#endif
 				}
-				#endif
-			ImGui::End();
-
-			ImGui::SetNextWindowPos(ImVec2(400,5), ImGuiCond_FirstUseEver);
-			ImGui::Begin("Viewer", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
-				#ifdef AGB_MODE
-				#else // DMG/CGB_MODE
-					#ifndef USE_SINGLE_STEP_TESTS
-					SDL_UpdateTexture(framebuffer, NULL, gameboy.get_video(), 160*sizeof(uint32_t));
-					ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(160, 144));
-					ImGui::Separator();
-					#endif
-
-					ImGui::Text("SP: %04X  PC: %04X", gameboy.cpu.SP, gameboy.cpu.PC);
-					ImGui::Text("A:  %02X    B:  %02X", gameboy.cpu.A, gameboy.cpu.B);
-					ImGui::Text("C:  %02X    D:  %02X", gameboy.cpu.C, gameboy.cpu.D);
-					ImGui::Text("E:  %02X    H:  %02X", gameboy.cpu.E, gameboy.cpu.H);
-					ImGui::Text("L:  %02X    F:  %s%s%s%s", gameboy.cpu.L, gameboy.cpu.fZ ? "Z" : "-", gameboy.cpu.fN ? "N" : "-", gameboy.cpu.fH ? "H" : "-", gameboy.cpu.fC ? "C" : "-");
-					ImGui::Text("IME: %s  HALT: %s", gameboy.cpu.fIME ? "yes" : "no", gameboy.cpu.fHALT ? "yes" : "no");
-					/*ImGui::Text("AF: %04X", gameboy.cpu.get_AF());
-					ImGui::Text("BC: %04X", gameboy.cpu.get_BC());
-					ImGui::Text("DE: %04X", gameboy.cpu.get_DE());
-					ImGui::Text("HL: %04X", gameboy.cpu.get_HL());
-					ImGui::Text("SP: %04X", gameboy.cpu.SP);
-					ImGui::Text("PC: %04X", gameboy.cpu.PC);*/
-
-					// static MemoryEditor mem_editor;
-					// mem_editor.DrawWindow("Memory Editor", gameboy.mmu.memory, 0x10000);
 				#endif
 			ImGui::End();
 
