@@ -212,7 +212,8 @@ namespace Limeboy
 		{
 			for (int cycles = 0; cycles < 70224;)
 			{
-				mmu.memory[0xFF00] |= 0b1111;
+				mmu.memory[0xFF00] |= 0b1111; // to-do
+
 				cpu.handle_interrupts();
 				cycles += cpu.run();
 
