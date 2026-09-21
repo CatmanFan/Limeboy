@@ -43,7 +43,8 @@ namespace Limeboy
 
 		static inline struct PPU
 		{
-			size_t frame;
+			size_t dot;
+			int render_dot;
 			bool y_cond;
 
 			uint8_t bg[256*256];
@@ -51,7 +52,7 @@ namespace Limeboy
 			uint32_t combined[160*144];
 
 			void step();
-			void create_bg_window_tilemap(size_t scanline, bool isWindow);
+			void draw_bg_window(size_t dot, size_t scanline, bool isWindow);
 		} ppu;
 
 		uint32_t *get_video() { return ppu.combined; }
@@ -72,6 +73,22 @@ namespace Limeboy
 			uint8_t read8(uint16_t addr);
 			void write8(uint16_t addr, uint8_t value);
 
+			static inline void reset()
+			{
+				// clear RAM banks
+				memset(&memory[0x8000], 0, 0x2000*sizeof(uint8_t)); // VRAM
+				memset(&memory[0xA000], 0, 0x2000*sizeof(uint8_t)); // exRAM
+				memset(&memory[0xC000], 0, 0x1000*sizeof(uint8_t)); // WRAM
+				memset(&memory[0xD000], 0, 0x1000*sizeof(uint8_t)); // WRAM
+
+				// hardware registers
+				memory[0xFF00] = 0x0F; // Set all buttons released
+				memset(&memory[0xFF01], 0, 0xFE);
+
+				// membank controllers
+				mbc1 = {0};
+			}
+
 			MMU()
 			{
 				memset(mmu.memory, 0, sizeof(mmu.memory));
@@ -88,34 +105,19 @@ namespace Limeboy
 
 		static inline bool must_log = false;
 
-		static inline int cpu_cycles = 0;
-		static inline int ppu_cycles = 0;
 		static inline int timer_cycles = 0;
 		static inline int timer_div_cycles = 0;
 		void reset()
 		{
-			cpu_cycles = 0;
-			ppu_cycles = 0;
 			timer_cycles = 0;
 			timer_div_cycles = 0;
-
-			// clear RAM banks
-			memset(&mmu.memory[0x8000], 0, 0x2000*sizeof(uint8_t)); // VRAM
-			memset(&mmu.memory[0xA000], 0, 0x2000*sizeof(uint8_t)); // exRAM
-			memset(&mmu.memory[0xC000], 0, 0x1000*sizeof(uint8_t)); // WRAM
-			memset(&mmu.memory[0xD000], 0, 0x1000*sizeof(uint8_t)); // WRAM
+			mmu.reset();
 
 			// when using BIOS
 			if (bios_loaded)
 				cpu = CPU();
 			else
 			{
-				// hardware registers
-				memset(&mmu.memory[0xFF04], 0, 0xFFFF-0xFF04);
-
-				// membank controllers
-				mmu.mbc1 = {0};
-
 				// assume DMG boot ROM type
 				cpu.A = 0x01;
 				cpu.B = 0x00;
@@ -138,57 +140,56 @@ namespace Limeboy
 			}
 		}
 
+		static void update_timer()
+		{
+			#define DIV mmu.memory[0xFF04]
+			#define TIMA mmu.memory[0xFF05]
+			#define TMA mmu.memory[0xFF06]
+			#define TAC mmu.memory[0xFF07]
+
+			if (timer_div_cycles > 0) { timer_div_cycles--; }
+			if (timer_div_cycles <= 0)
+			{
+				timer_div_cycles += 256;
+				if (!cpu.fSTOP) DIV++;
+			}
+
+			if (timer_cycles > 0) { timer_cycles--; }
+			if (timer_cycles <= 0)
+			{
+				switch (TAC & 0b11)
+				{
+					case 0: timer_cycles += 1024; break;
+					case 1: timer_cycles += 16; break;
+					case 2: timer_cycles += 64; break;
+					case 3: timer_cycles += 256; break;
+				}
+
+				if (TAC & 0b100)
+				{
+					if (TIMA == 0xFF)
+					{
+						// Set to TMA value and poll Timer interrupt
+						TIMA = TMA;
+						cpu.raise_irq(0b00100);
+					}
+					else
+						TIMA++;
+				}
+			}
+
+			#undef TAC
+			#undef TMA
+			#undef TIMA
+			#undef DIV
+		}
+
 		static void tick_hardware(int cycles)
 		{
 			for (; cycles > 0; cycles--)
 			{
-				if (ppu_cycles > 0) { ppu_cycles--; }
-				if (ppu_cycles <= 0)
-				{
-					ppu_cycles += 456;
-					ppu.step();
-				}
-
-				#define DIV mmu.memory[0xFF04]
-				#define TIMA mmu.memory[0xFF05]
-				#define TMA mmu.memory[0xFF06]
-				#define TAC mmu.memory[0xFF07]
-
-				if (timer_div_cycles > 0) { timer_div_cycles--; }
-				if (timer_div_cycles <= 0)
-				{
-					timer_div_cycles += 256;
-					DIV++;
-				}
-
-				if (timer_cycles > 0) { timer_cycles--; }
-				if (timer_cycles <= 0)
-				{
-					switch (TAC & 0b11)
-					{
-						case 0: timer_cycles += 1024; break;
-						case 1: timer_cycles += 16; break;
-						case 2: timer_cycles += 64; break;
-						case 3: timer_cycles += 256; break;
-					}
-
-					if (TAC & 0b100)
-					{
-						if (TIMA == 0xFF)
-						{
-							// Set to TMA value and poll Timer interrupt
-							TIMA = TMA;
-							cpu.raise_irq(0b00100);
-						}
-						else
-							TIMA++;
-					}
-				}
-
-				#undef TAC
-				#undef TMA
-				#undef TIMA
-				#undef DIV
+				ppu.step();
+				update_timer();
 			}
 		}
 
@@ -211,7 +212,8 @@ namespace Limeboy
 		{
 			for (int cycles = 0; cycles < 70224;)
 			{
-				cycles += cpu.handle_interrupts();
+				mmu.memory[0xFF00] |= 0b1111;
+				cpu.handle_interrupts();
 				cycles += cpu.run();
 
 				// Unload boot ROM if needed to allow space for interrupt vectors

@@ -276,7 +276,26 @@ int main(int argc, char** argv)
 					{
 					#ifdef AGB_MODE
 					#else // DMG/CGB_MODE
-						do { gameboy.step(); } while (gameboy.cpu_cycles > 1);
+						gameboy.step();
+						SDL_UpdateTexture(framebuffer, NULL, gameboy.get_video(), 160*sizeof(uint32_t));
+					#endif
+					}
+					else
+					{
+					#ifdef AGB_MODE
+						// to-do
+					#else // DMG/CGB_MODE
+						/*gameboy.update_buttons
+						(
+							e.key.keysym.sym == SDLK_x && e.key.state == SDL_PRESSED,
+							e.key.keysym.sym == SDLK_c && e.key.state == SDL_PRESSED,
+							e.key.keysym.sym == SDLK_RETURN && e.key.state == SDL_PRESSED,
+							e.key.keysym.sym == SDLK_SPACE && e.key.state == SDL_PRESSED,
+							e.key.keysym.sym == SDLK_UP && e.key.state == SDL_PRESSED,
+							e.key.keysym.sym == SDLK_DOWN && e.key.state == SDL_PRESSED,
+							e.key.keysym.sym == SDLK_LEFT && e.key.state == SDL_PRESSED,
+							e.key.keysym.sym == SDLK_RIGHT && e.key.state == SDL_PRESSED
+						);*/
 					#endif
 					}
 					break;
@@ -296,6 +315,7 @@ int main(int argc, char** argv)
 
 					// Run a frame at 60Hz
 					gameboy.run_frame();
+					SDL_UpdateTexture(framebuffer, NULL, gameboy.get_video(), 160*sizeof(uint32_t));
 
 					// Sleep until next frame polled
 					// const std::chrono::duration<uint_fast32_t, std::nano> t_duration = std::chrono::steady_clock::now() - t1;
@@ -321,7 +341,6 @@ int main(int argc, char** argv)
 					ImGui::Separator();
 				#else // DMG/CGB_MODE
 					#ifndef USE_SINGLE_STEP_TESTS
-					SDL_UpdateTexture(framebuffer, NULL, gameboy.get_video(), 160*sizeof(uint32_t));
 					ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(160, 144));
 					ImGui::Separator();
 					#endif

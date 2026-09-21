@@ -32,7 +32,15 @@ static void CPU_LOG(bool must_log, uint8_t opcode, const uint16_t pc, const char
 		va_start(args, fmt);
 		vsnprintf(szBuff, sizeof(szBuff), fmt, args);
 		va_end(args);
-		printf("[CPU:%04X %02X] %s\n", pc, opcode, szBuff);
+		printf("[CPU:%04X][%02X] %s\n", pc, opcode, szBuff);
+	}
+}
+
+static void INT_LOG(bool must_log, const uint16_t pc, const char* fmt)
+{
+	if (must_log)
+	{
+		printf("[CPU:%04X][INT] %s\n", pc, fmt);
 	}
 }
 
@@ -49,6 +57,20 @@ size_t Limeboy::DMG::CPU::handle_interrupts()
 				fIME = false;
 				REG_IF &= ~mask;
 
+				switch (i)
+				{
+					default: INT_LOG(DMG::must_log, PC, "Unknown interrupt"); break;
+					case 0: INT_LOG(DMG::must_log, PC, "VBlank"); break;
+					case 1: if (STAT & 0x08) INT_LOG(DMG::must_log, PC, "STAT:Mode0");
+							if (STAT & 0x10) INT_LOG(DMG::must_log, PC, "STAT:Mode1");
+							if (STAT & 0x20) INT_LOG(DMG::must_log, PC, "STAT:Mode2");
+							if (STAT & 0x40) INT_LOG(DMG::must_log, PC, "STAT:LYC==LY");
+							break;
+					case 2: INT_LOG(DMG::must_log, PC, "Timer"); break;
+					case 3: INT_LOG(DMG::must_log, PC, "Serial"); break;
+					case 4: INT_LOG(DMG::must_log, PC, "Joypad"); break;
+				}
+
 				// Wait for 2 M-cycles
 				DMG::tick_hardware(8);
 
@@ -61,22 +83,6 @@ size_t Limeboy::DMG::CPU::handle_interrupts()
 				// Set PC to interrupt handler (consumes another M-cycle)
 				PC = 0x40 + (i * 0x08);
 				DMG::tick_hardware(4);
-
-				switch (i)
-				{
-					default: printf("[INT] Unknown interrupt\n"); break;
-					case 0: printf("[INT] VBlank\n"); break;
-					case 1: printf("[INT] STAT");
-							if (STAT & 0x08) printf(",Mode0");
-							if (STAT & 0x10) printf(",Mode1");
-							if (STAT & 0x20) printf(",Mode2");
-							if (STAT & 0x40) printf(",LYC==LY");
-							printf("\n");
-							break;
-					case 2: printf("[INT] Timer\n"); break;
-					case 3: printf("[INT] Serial\n"); break;
-					case 4: printf("[INT] Joypad\n"); break;
-				}
 
 				return 20;
 			}
@@ -802,7 +808,7 @@ size_t Limeboy::DMG::CPU::run()
 					 uint16_t addr = DMG::mmu.read8(PC++); DMG::tick_hardware(4);
 					 addr |= DMG::mmu.read8(PC++) << 8; DMG::tick_hardware(4);
 					 CPU_LOG(DMG::must_log, opcode, opcode_pc, "CALL %04X", addr);
-					 CALL_OP;
+					 CALL_OP
 				   }
 		case 0xC4: {
 					 uint16_t addr = DMG::mmu.read8(PC++); DMG::tick_hardware(4);
@@ -836,12 +842,13 @@ size_t Limeboy::DMG::CPU::run()
 		// no flags changed for all following operations
 		case 0xE9: CPU_LOG(DMG::must_log, opcode, opcode_pc, "JP HL"); PC = REG_HL; return 4;
 
-		#define JP_COND(cond) if (cond) { PC &= 0xFF00; PC |= addr & 0xFF; DMG::tick_hardware(4); PC = addr; return 16; } else { return 12; }
+		#define JP_OP		  PC &= 0xFF00; PC |= addr & 0xFF; DMG::tick_hardware(4); PC = addr; return 16;
+		#define JP_COND(cond) if (cond) { JP_OP } else { return 12; }
 		case 0xC3: {
 					 uint16_t addr = DMG::mmu.read8(PC++); DMG::tick_hardware(4);
 					 addr |= DMG::mmu.read8(PC++) << 8; DMG::tick_hardware(4);
 					 CPU_LOG(DMG::must_log, opcode, opcode_pc, "JP %04X", addr);
-					 PC &= 0xFF00; PC |= addr & 0xFF; DMG::tick_hardware(4); PC = addr; return 16;
+					 JP_OP
 				   }
 		case 0xC2: {
 					 uint16_t addr = DMG::mmu.read8(PC++); DMG::tick_hardware(4);
@@ -868,6 +875,7 @@ size_t Limeboy::DMG::CPU::run()
 					 JP_COND(fC)
 				   }
 		#undef JP_COND
+		#undef JP_OP
 
 		// JR
 		// ***************************************************************************************
