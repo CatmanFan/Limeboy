@@ -60,54 +60,91 @@ void Limeboy::DMG::PPU::step()
 		// if (dot == 80)			SET_MODE(3)
 		if (render_dot >= 0 && render_dot < 160)
 		{
-			// Boot ROM uses 10010001 for LCDC bits.
-			// Enable LCD/PPU, enable BG+Window, use 0x8000-0x8FFF as tile data area
+			// set macros for X,Y, and declare ints for adjusting coords.
 			int x = render_dot;
 			int y = LY;
-			uint8_t x_adj, y_adj;
+			int x_adj, y_adj;
 
-			lcd[y*160+x] = dmg_palette[3];
+			lcd[y*160+x] = dmg_palette[0];
 
 			if (LCDC & 0x80)
 			{
 				// Draw BG layer
-				if (!((LCDC & 0b00100000) && WX == 7 && WY == 0))
+				if ((LCDC & 0b00000001) && !((LCDC & 0b00100001) == 0b00100001 && WX == 7 && WY == 0))
 				{
-					x_adj = x + SCX;
-					y_adj = y + SCY;
-
-					if (x_adj < 160 && y_adj < 144)
+					x_adj = (x + SCX) % 256;
+					y_adj = (y + SCY) % 256;
+					uint8_t color = get_bg_window_pixel(x_adj, y_adj, false);
+					switch (color)
 					{
-						uint8_t color = get_bg_window_pixel(x_adj, y_adj, false);
-						switch (color)
-						{
-							case 1: lcd[y*160+x] = dmg_palette[2]; break;
-							case 2: lcd[y*160+x] = dmg_palette[1]; break;
-							case 3: lcd[y*160+x] = dmg_palette[0]; break;
-						}
+						case 1: lcd[y*160+x] = dmg_palette[1]; break;
+						case 2: lcd[y*160+x] = dmg_palette[2]; break;
+						case 3: lcd[y*160+x] = dmg_palette[3]; break;
 					}
 				}
 
 				// Draw Window layer
-				if ((LCDC & 0b00100000) && WX >= 0 && WX <= 166 && WY >= 0 && WY <= 143)
+				if ((LCDC & 0b00100001) == 0b00100001 && WX >= 0 && WX <= 166 && WY >= 0 && WY <= 143)
 				{
-					x_adj = x + SCX;
-					y_adj = y + SCY;
-
-					if (x < 160 && y < 144)
+					x_adj = x + (WX - 7);
+					y_adj = y + WY;
+					uint8_t color = get_bg_window_pixel(x_adj, y_adj, true);
+					switch (color)
 					{
-						uint8_t color = get_bg_window_pixel(x, y, true);
+						// case 0: lcd[y*160+x] = dmg_palette[0]; break;
+						case 1: lcd[y*160+x] = dmg_palette[1]; break;
+						case 2: lcd[y*160+x] = dmg_palette[2]; break;
+						case 3: lcd[y*160+x] = dmg_palette[3]; break;
+					}
+				}
+
+				// Draw OBJ
+				if (LCDC & 0b00000010)
+				{
+					// To-Do: implement 10 obj per scanline limit?
+					for (int i = 0; i < 40; i++)
+					{
+						// Read OBJ attributes from OAM
+						int obj_x = DMG::mmu.memory[0xFE01 + (i*4)] - 8;
+						int obj_y = DMG::mmu.memory[0xFE00 + (i*4)] - 16;
+						uint8_t obj_h = (LCDC & 0b00000100) ? 16 : 8;
+						uint8_t obj_attr = DMG::mmu.memory[0xFE03 + (i*4)];
+
+						// Skip if BG+Window priority
+						if (obj_attr & 0x80 && lcd[y*160+x] != dmg_palette[0]) continue;
+
+						// Skip if out of dimensions
+						if (x < obj_x || y < obj_y) continue;
+						if (x >= obj_x+8 || y >= obj_y+obj_h) continue;
+						if (x >= 160 || y >= 144) continue;
+
+						// Get tile number and address using OAM tilemap
+						const uint8_t tileNum = DMG::mmu.memory[0xFE02 + (i*4)];
+						const uint16_t tileAddr = 0x8000 + tileNum*16;
+
+						// Get tile pixel coordinates
+						uint8_t tileX = (x-obj_x);
+						uint8_t tileY = (y-obj_y) % 8;
+						if (obj_attr & 0x20) tileX = 7-tileX; // flipX
+						if (obj_attr & 0x40) tileY = 7-tileY; // flipY
+
+						// Extract and decode color index from tiledata
+						const uint8_t LSB = (DMG::mmu.memory[tileAddr + tileY*2] >> (7-tileX)) & 1;
+						const uint8_t MSB = (DMG::mmu.memory[tileAddr + tileY*2 + 1] >> (7-tileX)) & 1;
+						const uint8_t color_id = (MSB << 1) | LSB;
+						uint8_t color = (((obj_attr & 0x10) ? OBP1 : OBP0) >> (color_id<<1)) & 3;
 						switch (color)
 						{
-							case 1: lcd[y*160+x] = dmg_palette[2]; break;
-							case 2: lcd[y*160+x] = dmg_palette[1]; break;
-							case 3: lcd[y*160+x] = dmg_palette[0]; break;
+							default: break;
+							case 1: lcd[y*160+x] = dmg_palette[1]; break;
+							case 2: lcd[y*160+x] = dmg_palette[2]; break;
+							case 3: lcd[y*160+x] = dmg_palette[3]; break;
 						}
 					}
 				}
 			}
 
-			/// Debug pixel
+			/// Draw debug pixel that tells us where the current dot is
 			/*x++;
 			if (x >= 160) { x = 0; y = (y+1) % 160; }
 			lcd[y*160+x] = 0x000000FF;*/
