@@ -3,7 +3,6 @@
 // Function macros
 #define STACK_WRITE(value)		SP--; \
 								DMG::tick_hardware(4); \
-								\
 								SP--; \
 								DMG::mmu.write8(SP+1, value >> 8 & 0xFF); \
 								DMG::mmu.write8(SP, value & 0xFF);
@@ -805,32 +804,32 @@ size_t Limeboy::DMG::CPU::run()
 		#define CALL_OP			STACK_WRITE(PC); PC = addr; return 24;
 		#define CALL_COND(cond) if (cond) { CALL_OP; } else { return 12; }
 		case 0xCD: {
-					 uint16_t addr = DMG::mmu.read8(PC++); DMG::tick_hardware(4);
-					 addr |= DMG::mmu.read8(PC++) << 8; DMG::tick_hardware(4);
+					 uint16_t addr = DMG::mmu.read8(PC++);
+					 addr |= DMG::mmu.read8(PC++) << 8;
 					 CPU_LOG(DMG::must_log, opcode, opcode_pc, "CALL %04X", addr);
 					 CALL_OP
 				   }
 		case 0xC4: {
-					 uint16_t addr = DMG::mmu.read8(PC++); DMG::tick_hardware(4);
-					 addr |= DMG::mmu.read8(PC++) << 8; DMG::tick_hardware(4);
+					 uint16_t addr = DMG::mmu.read8(PC++);
+					 addr |= DMG::mmu.read8(PC++) << 8;
 					 CPU_LOG(DMG::must_log, opcode, opcode_pc, "CALL NZ, %04X", addr);
 					 CALL_COND(!fZ)
 				   }
 		case 0xD4: {
-					 uint16_t addr = DMG::mmu.read8(PC++); DMG::tick_hardware(4);
-					 addr |= DMG::mmu.read8(PC++) << 8; DMG::tick_hardware(4);
+					 uint16_t addr = DMG::mmu.read8(PC++);
+					 addr |= DMG::mmu.read8(PC++) << 8;
 					 CPU_LOG(DMG::must_log, opcode, opcode_pc, "CALL NC, %04X", addr);
 					 CALL_COND(!fC)
 				   }
 		case 0xCC: {
-					 uint16_t addr = DMG::mmu.read8(PC++); DMG::tick_hardware(4);
-					 addr |= DMG::mmu.read8(PC++) << 8; DMG::tick_hardware(4);
+					 uint16_t addr = DMG::mmu.read8(PC++);
+					 addr |= DMG::mmu.read8(PC++) << 8;
 					 CPU_LOG(DMG::must_log, opcode, opcode_pc, "CALL Z, %04X", addr);
 					 CALL_COND(fZ)
 				   }
 		case 0xDC: {
-					 uint16_t addr = DMG::mmu.read8(PC++); DMG::tick_hardware(4);
-					 addr |= DMG::mmu.read8(PC++) << 8; DMG::tick_hardware(4);
+					 uint16_t addr = DMG::mmu.read8(PC++);
+					 addr |= DMG::mmu.read8(PC++) << 8;
 					 CPU_LOG(DMG::must_log, opcode, opcode_pc, "CALL C, %04X", addr);
 					 CALL_COND(fC)
 				   }

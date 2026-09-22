@@ -19,6 +19,8 @@ uint8_t DMG::MMU::read8(uint16_t addr)
 				return memory[addr];
 
 			case 0x01: // MBC1
+			case 0x02: // MBC1+RAM
+			case 0x03: // MBC1+RAM+Battery
 				// Block RAM reading if disabled
 				// if (addr >= 0xA000 && addr <= 0xBFFF && !mbc1.ram_enable)
 					// return 0xFF;
@@ -45,11 +47,17 @@ void DMG::MMU::write8(uint16_t addr, uint8_t value)
 		case 0xFF40:
 			// printf("LCDC write %02X\n", value);
 			memory[addr] = value;
+			if (!(value & 0b00100000)) DMG::ppu.y_condition = false;
 			break;
 
 		case 0xFF04:
 		case 0xFF44:
 			memory[addr] = 0;
+			break;
+
+		case 0xFF46: // Bare emulation of OAM DMA
+			memory[addr] = value;
+			memcpy(&memory[0xFE00], &memory[value << 8], 0x9F);
 			break;
 
 		default:
@@ -65,6 +73,8 @@ void DMG::MMU::write8(uint16_t addr, uint8_t value)
 					break;
 
 				case 0x01: // MBC1
+				case 0x02: // MBC1+RAM
+				case 0x03: // MBC1+RAM+Battery
 					const uint8_t orig_rom_bank = mbc1.rom_bank_num;
 
 					// RAM Enable register

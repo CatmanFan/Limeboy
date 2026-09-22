@@ -45,17 +45,28 @@ namespace Limeboy
 		{
 			size_t dot;
 			int render_dot;
-			bool y_cond;
+			bool y_condition;
 
-			uint8_t bg[256*256];
-			uint8_t window[256*256];
-			uint32_t combined[160*144];
+			// for VRAM viewer?
+			// uint32_t bg[256*256];
+			// uint32_t window[256*256];
+			// uint32_t obj[256*256];
+			uint32_t lcd[160*144];
+			uint32_t dmg_palette[4];
 
 			void step();
-			void draw_bg_window(size_t dot, size_t scanline, bool isWindow);
+			uint8_t get_bg_window_pixel(size_t dot, size_t scanline, bool isWindow);
+
+			PPU()
+			{
+				dmg_palette[0] = 0xE0E0E0FF;
+				dmg_palette[1] = 0xAAAAAAFF;
+				dmg_palette[2] = 0x555555FF;
+				dmg_palette[3] = 0x000000FF;
+			}
 		} ppu;
 
-		uint32_t *get_video() { return ppu.combined; }
+		uint32_t *get_video() { return ppu.lcd; }
 		bool bios_loaded = false;
 
 		static inline struct MMU
@@ -258,7 +269,16 @@ namespace Limeboy
 					switch (mmu.memory[0x0147])
 					{
 						case 0x00: mmu.mbc1.rom_bank_num = 1; printf("Loaded basic ROM\n"); break;
+						case 0x08: mmu.mbc1.rom_bank_num = 1; printf("Loaded basic ROM+RAM\n"); break;
+						case 0x09: mmu.mbc1.rom_bank_num = 1; printf("Loaded basic ROM+RAM+Battery\n"); break;
 						case 0x01: printf("Loaded MBC1 ROM\n"); break;
+						case 0x02: printf("Loaded MBC1 ROM+RAM\n"); break;
+						case 0x03: printf("Loaded MBC1 ROM+RAM+Battery\n"); break;
+						case 0x05: printf("Loaded MBC2 ROM\n"); break;
+						case 0x06: printf("Loaded MBC2 ROM+Battery\n"); break;
+						case 0x0B: printf("Loaded MMM01 ROM\n"); break;
+						case 0x0C: printf("Loaded MMM01 ROM+RAM\n"); break;
+						case 0x0D: printf("Loaded MMM01 ROM+RAM+Battery\n"); break;
 					}
 				}
 			}

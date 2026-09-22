@@ -91,7 +91,7 @@
 			#else // DMG/CGB_MODE
 				this->texture = SDL_CreateTexture(this->renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STREAMING, 160, 144);
 			#endif
-				// SDL_SetTextureScaleMode(this->texture, SDL_ScaleModeNearest);
+				SDL_SetTextureScaleMode(this->texture, SDL_ScaleModeNearest);
 
 				// SDL_SetRenderDrawBlendMode(this->renderer, SDL_BLENDMODE_BLEND);
 			}
@@ -227,15 +227,13 @@ int main(int argc, char** argv)
         return 1;
     }
 
-	#ifdef USE_IMGUI
-		SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER);
-		window = SDL_CreateWindow("Limeboy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 480, SDL_WINDOW_RESIZABLE);
-		renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_ACCELERATED);
-
 	#ifdef AGB_MODE
-		framebuffer = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STREAMING, 240, 160);
+
+		#ifdef AGB_MODE
+
+
 	#else // DMG/CGB_MODE
-		framebuffer = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STREAMING, 160, 144);
+
 		Limeboy::DMG gameboy;
 		#ifndef USE_SINGLE_STEP_TESTS
 			std::error_code ec;
@@ -249,7 +247,17 @@ int main(int argc, char** argv)
 		#endif
 	#endif
 
+	#ifdef USE_IMGUI
+		SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER);
+		window = SDL_CreateWindow("Limeboy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 480, SDL_WINDOW_RESIZABLE);
+		renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_ACCELERATED);
 		Init_ImGui();
+
+		#ifdef AGB_MODE
+		#else // DMG/CGB_MODE
+			framebuffer = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STREAMING, 160, 144);
+		#endif
+		SDL_SetTextureScaleMode(framebuffer, SDL_ScaleModeBest);
 	#else
 		SDL screen;
 	#endif
@@ -275,9 +283,16 @@ int main(int argc, char** argv)
 					if (e.key.keysym.sym == SDLK_F7 && e.key.state == SDL_PRESSED)
 					{
 					#ifdef AGB_MODE
+
+
 					#else // DMG/CGB_MODE
+
 						gameboy.step();
+
+						#ifdef USE_IMGUI
 						SDL_UpdateTexture(framebuffer, NULL, gameboy.get_video(), 160*sizeof(uint32_t));
+						#endif
+
 					#endif
 					}
 					else
@@ -311,17 +326,18 @@ int main(int argc, char** argv)
 
 				if (active)
 				{
-					// const auto t1 = std::chrono::steady_clock::now();
+					const auto time = std::chrono::steady_clock::now();
 
 					// Run a frame at 60Hz
 					gameboy.run_frame();
-					SDL_UpdateTexture(framebuffer, NULL, gameboy.get_video(), 160*sizeof(uint32_t));
 
-					// Sleep until next frame polled
-					// const std::chrono::duration<uint_fast32_t, std::nano> t_duration = std::chrono::steady_clock::now() - t1;
-					// if (t_duration.count() < 16666667) {
-						// std::this_thread::sleep_for(std::chrono::nanoseconds(16666667 - t_duration.count()));
-					// }
+					#ifdef USE_IMGUI
+					SDL_UpdateTexture(framebuffer, NULL, gameboy.get_video(), 160*sizeof(uint32_t));
+					#endif
+
+					// Sleep until next frame polled (59.73 Hz)
+					const std::chrono::duration<uint32_t, std::nano> t_duration = std::chrono::steady_clock::now() - time;
+					if (t_duration.count() < 16742005) std::this_thread::sleep_for(std::chrono::nanoseconds(16742005 - t_duration.count()));
 				}
 			#endif
 		#endif
@@ -341,7 +357,7 @@ int main(int argc, char** argv)
 					ImGui::Separator();
 				#else // DMG/CGB_MODE
 					#ifndef USE_SINGLE_STEP_TESTS
-					ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(160, 144));
+					ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(320, 288));
 					ImGui::Separator();
 					#endif
 
@@ -369,7 +385,7 @@ int main(int argc, char** argv)
 				{
 					#ifdef AGB_MODE
 					#else // DMG/CGB_MODE
-						do { gameboy.step(); } while (gameboy.cpu_cycles > 1);
+						gameboy.step();
 					#endif
 				}
 				if (active) ImGui::EndDisabled();

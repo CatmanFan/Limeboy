@@ -1,6 +1,8 @@
 # Limeboy
 Game Boy and Game Boy Advance emulator
 
+The planning for this emulator was originally done in July and development began around 5 September. Within two weeks it has reached a stage where GB commercial games are now bootable. Game Boy Color mode is still missing. The source code is completely AI-free.
+
 ## Credits
 The following resources were used in the making of this project:
 
