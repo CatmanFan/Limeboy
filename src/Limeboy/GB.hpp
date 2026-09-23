@@ -126,15 +126,14 @@ namespace Limeboy
 		DMG() {}
 		~DMG() {}
 
-		static inline bool must_log = false;
-
 		static inline int cpu_cycles = 0;
 		static inline int timer_cycles = 0;
 		static inline int timer_div_cycles = 0;
+		static inline bool must_log = false;
+
+		/// Simulates the reset routine of the CPU and clears other relevant parts.
 		void reset()
 		{
-			timer_cycles = 0;
-			timer_div_cycles = 0;
 			mmu.reset();
 
 			// when using BIOS
@@ -166,6 +165,9 @@ namespace Limeboy
 				cpu.fSTOP = false;
 				cpu.fHANG = false;
 			}
+
+			timer_cycles = 0;
+			timer_div_cycles = 0;
 		}
 
 		static void update_timer()
@@ -270,20 +272,35 @@ namespace Limeboy
 					// Always read first 16KB ROM bank
 					mmu.rom.seekg(0, std::ios::beg);
 					mmu.rom.read((char*)&mmu.memory[addr], (size > 0x8000 ? 0x8000 : size));
+
 					switch (mmu.memory[0x0147])
 					{
-						case 0x00: mmu.mbc1.rom_bank_num = 1; printf("Loaded basic ROM\n"); break;
-						case 0x08: mmu.mbc1.rom_bank_num = 1; printf("Loaded basic ROM+RAM\n"); break;
-						case 0x09: mmu.mbc1.rom_bank_num = 1; printf("Loaded basic ROM+RAM+Battery\n"); break;
-						case 0x01: printf("Loaded MBC1 ROM\n"); break;
-						case 0x02: printf("Loaded MBC1 ROM+RAM\n"); break;
-						case 0x03: printf("Loaded MBC1 ROM+RAM+Battery\n"); break;
-						case 0x05: printf("Loaded MBC2 ROM\n"); break;
-						case 0x06: printf("Loaded MBC2 ROM+Battery\n"); break;
-						case 0x0B: printf("Loaded MMM01 ROM\n"); break;
-						case 0x0C: printf("Loaded MMM01 ROM+RAM\n"); break;
-						case 0x0D: printf("Loaded MMM01 ROM+RAM+Battery\n"); break;
+						default: printf("Loaded ROM"); break;
+						case 0x00: mmu.mbc1.rom_bank_num = 1; printf("Loaded unmapped ROM"); break;
+						case 0x08: mmu.mbc1.rom_bank_num = 1; printf("Loaded unmapped ROM+RAM"); break;
+						case 0x09: mmu.mbc1.rom_bank_num = 1; printf("Loaded unmapped ROM+RAM+Battery"); break;
+						case 0x01: printf("Loaded MBC1 ROM"); break;
+						case 0x02: printf("Loaded MBC1 ROM+RAM"); break;
+						case 0x03: printf("Loaded MBC1 ROM+RAM+Battery"); break;
+						case 0x05: printf("Loaded MBC2 ROM"); break;
+						case 0x06: printf("Loaded MBC2 ROM+Battery"); break;
+						case 0x0B: printf("Loaded MMM01 ROM"); break;
+						case 0x0C: printf("Loaded MMM01 ROM+RAM"); break;
+						case 0x0D: printf("Loaded MMM01 ROM+RAM+Battery"); break;
 					}
+
+					switch (mmu.memory[0x0143])
+					{
+						case 0x80: printf(", optimized for CGB"); break;
+						case 0xC0: printf(", which is CGB-exclusive"); break;
+					}
+					printf(": ");
+					for (int i = 0; i < 16; i++)
+					{
+						if (mmu.memory[0x0134+i] == 0x00) break;
+						else printf("%c", mmu.memory[0x0134+i]);
+					}
+					printf("\n");
 				}
 			}
 		}
