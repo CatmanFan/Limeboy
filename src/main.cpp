@@ -113,13 +113,16 @@
 	#include <fstream>
 	#include "tests/json.hpp"
 	using json = nlohmann::json;
-	static int test = 0;
 	static void Run_Test(Limeboy::DMG &gameboy)
 	{
-		for (const auto & testFile : std::filesystem::directory_iterator("D:/EmuDev/Limeboy/json/"))
+		int test = 0;
+		int file = 0;
+
+		for (const auto & json_path : std::filesystem::directory_iterator("D:/EmuDev/Limeboy/json/"))
 		{
-			std::ifstream file(testFile.path());
-			json j = json::parse(file);
+			std::ifstream jStream(json_path.path());
+			json j = json::parse(jStream);
+
 			int pc = 0, sp = 0, a = 0, b = 0, c = 0, d = 0, e = 0, h = 0, l = 0, f = 0, ime = 0;
 
 			if (test >= (int)j.size()) test = 0;
@@ -148,11 +151,11 @@
 					gameboy.mmu.memory[j[test]["initial"]["ram"][i][0].get<uint16_t>()] = j[test]["initial"]["ram"][i][1].get<uint8_t>();
 				}
 
-				while (gameboy.cpu.PC != j[test]["final"]["pc"].get<uint16_t>())
+				do
 				{
 					gameboy.step();
 					gameboy.cpu.fHALT = false;
-				}
+				} while (gameboy.cpu.ops.size() != 0 || gameboy.cpu.PC != j[test]["final"]["pc"].get<uint16_t>());
 
 				pc += gameboy.cpu.PC == j[test]["final"]["pc"].get<uint16_t>();
 				sp += gameboy.cpu.SP == j[test]["final"]["sp"].get<uint16_t>();
@@ -169,10 +172,10 @@
 										 || (j[test]["final"].contains("ei") && j[test]["final"]["ei"].get<uint8_t>() == 1)
 										 || j[test]["final"]["ime"].get<uint8_t>() == 1);
 
-				if (gameboy.cpu.A != j[test]["final"]["a"].get<uint8_t>())
+				/*if (gameboy.cpu.A != j[test]["final"]["a"].get<uint8_t>())
 				{
 					printf("%s - %02X (final) != %02X (emulated)\n", j[test]["name"].get<std::string>().c_str(), gameboy.cpu.A, j[test]["final"]["a"].get<uint8_t>());
-				}
+				}*/
 
 				for (size_t i = 0; i < j[test]["final"]["ram"].size(); i++)
 				{
@@ -208,6 +211,8 @@
 			{
 				printf("%s\n", j[0]["name"].get<std::string>().c_str());
 			}*/
+
+			file++;
 		}
 	}
 #endif
@@ -229,7 +234,6 @@ int main(int argc, char** argv)
 
 	#ifdef AGB_MODE
 
-		#ifdef AGB_MODE
 
 
 	#else // DMG/CGB_MODE
@@ -287,7 +291,7 @@ int main(int argc, char** argv)
 
 					#else // DMG/CGB_MODE
 
-						gameboy.step();
+						do { gameboy.step(); } while (gameboy.cpu.ops.size() != 0 || gameboy.cpu.ticks != 0);
 
 						#ifdef USE_IMGUI
 						SDL_UpdateTexture(framebuffer, NULL, gameboy.get_video(), 160*sizeof(uint32_t));
@@ -337,7 +341,7 @@ int main(int argc, char** argv)
 
 					// Sleep until next frame polled (59.73 Hz)
 					const std::chrono::duration<uint32_t, std::nano> t_duration = std::chrono::steady_clock::now() - time;
-					if (t_duration.count() < 16742005) std::this_thread::sleep_for(std::chrono::nanoseconds(16742005 - t_duration.count()));
+					if (t_duration.count() < 16666666) std::this_thread::sleep_for(std::chrono::nanoseconds(16666666 - t_duration.count()));
 				}
 			#endif
 		#endif
@@ -357,7 +361,7 @@ int main(int argc, char** argv)
 					ImGui::Separator();
 				#else // DMG/CGB_MODE
 					#ifndef USE_SINGLE_STEP_TESTS
-					ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(320, 288));
+					ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(240, 160));
 					ImGui::Separator();
 					#endif
 
@@ -381,15 +385,32 @@ int main(int argc, char** argv)
 				ImGui::Checkbox("Running", &active);
 				ImGui::SameLine();
 				if (active) ImGui::BeginDisabled();
-				if (ImGui::Button("Step"))
+				if (ImGui::Button("Step intr."))
 				{
 					#ifdef AGB_MODE
+
 					#else // DMG/CGB_MODE
-						gameboy.step();
+
+						do { gameboy.step(); } while (gameboy.cpu.ops.size() != 0 || gameboy.cpu.ticks != 0);
+						SDL_UpdateTexture(framebuffer, NULL, gameboy.get_video(), 160*sizeof(uint32_t));
+
+					#endif
+				}
+				ImGui::SameLine();
+				if (ImGui::Button("Step frame"))
+				{
+					#ifdef AGB_MODE
+
+					#else // DMG/CGB_MODE
+
+						gameboy.must_log = false;
+						gameboy.run_frame();
+						gameboy.must_log = active;
+						SDL_UpdateTexture(framebuffer, NULL, gameboy.get_video(), 160*sizeof(uint32_t));
+
 					#endif
 				}
 				if (active) ImGui::EndDisabled();
-				ImGui::SameLine();
 				if (ImGui::Button("Reset"))
 				{
 					#ifdef AGB_MODE

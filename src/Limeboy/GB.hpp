@@ -5,6 +5,8 @@
 #include <cstdlib>
 #include <cstdint>
 #include <cassert>
+#include <deque>
+#include <functional>
 
 namespace Limeboy
 {
@@ -12,6 +14,12 @@ namespace Limeboy
 	{
 		static inline struct CPU
 		{
+			std::deque<std::function<void()>> ops;
+			uint8_t opcode;
+			uint8_t tmp_8[2];
+			uint16_t tmp_16[2];
+			static inline uint8_t ticks = 0;
+
 			static inline uint8_t A = 0;
 			static inline uint8_t B = 0;
 			static inline uint8_t C = 0;
@@ -30,6 +38,7 @@ namespace Limeboy
 			static inline bool fIME = false;
 			static inline bool fHALT = false;
 			static inline bool fSTOP = false;
+			static inline bool fHANG = false;
 
 			void raise_irq(uint8_t value)
 			{
@@ -37,7 +46,8 @@ namespace Limeboy
 				DMG::mmu.memory[0xFF0F] |= value;
 			}
 
-			size_t run();
+			void step();
+			void decode();
 			size_t handle_interrupts();
 		} cpu;
 
@@ -46,6 +56,7 @@ namespace Limeboy
 			size_t dot;
 			int render_dot;
 			bool y_condition;
+			bool frame_ready;
 
 			// for VRAM viewer?
 			// uint32_t bg[256*256];
@@ -59,6 +70,7 @@ namespace Limeboy
 
 			PPU()
 			{
+				frame_ready = false;
 				dmg_palette[0] = 0xE0E0E0FF;
 				dmg_palette[1] = 0xAAAAAAFF;
 				dmg_palette[2] = 0x555555FF;
@@ -116,6 +128,7 @@ namespace Limeboy
 
 		static inline bool must_log = false;
 
+		static inline int cpu_cycles = 0;
 		static inline int timer_cycles = 0;
 		static inline int timer_div_cycles = 0;
 		void reset()
@@ -126,7 +139,10 @@ namespace Limeboy
 
 			// when using BIOS
 			if (bios_loaded)
+			{
 				cpu = CPU();
+				cpu.PC = 0;
+			}
 			else
 			{
 				// assume DMG boot ROM type
@@ -148,6 +164,7 @@ namespace Limeboy
 				cpu.fIME = false;
 				cpu.fHALT = false;
 				cpu.fSTOP = false;
+				cpu.fHANG = false;
 			}
 		}
 
@@ -195,23 +212,16 @@ namespace Limeboy
 			#undef DIV
 		}
 
-		static void tick_hardware(int cycles)
-		{
-			for (; cycles > 0; cycles--)
-			{
-				ppu.step();
-				update_timer();
-			}
-		}
-
 		void step()
 		{
-			cpu.handle_interrupts();
-			cpu.run();
+			mmu.memory[0xFF00] |= 0b1111; // to-do
+
+			cpu.step();
+			ppu.step();
+			update_timer();
 
 			// Unload boot ROM if needed to allow space for interrupt vectors
-			if (!bios_loaded) return;
-			if (cpu.PC >= 0x100)
+			if (bios_loaded && cpu.PC > 0x100)
 			{
 				mmu.rom.seekg(0, std::ios::beg);
 				mmu.rom.read((char*)&mmu.memory[0], 0x8000);
@@ -221,22 +231,9 @@ namespace Limeboy
 
 		void run_frame()
 		{
-			for (int cycles = 0; cycles < 70224;)
-			{
-				mmu.memory[0xFF00] |= 0b1111; // to-do
-
-				cpu.handle_interrupts();
-				cycles += cpu.run();
-
-				// Unload boot ROM if needed to allow space for interrupt vectors
-				if (!bios_loaded) continue;
-				if (cpu.PC >= 0x100)
-				{
-					mmu.rom.seekg(0, std::ios::beg);
-					mmu.rom.read((char*)&mmu.memory[0], 0x8000);
-					bios_loaded = false;
-				}
-			}
+			do {
+				step();
+			} while (DMG::mmu.memory[0xFF44] != 0 /* LY */ || ppu.dot != 0);
 		}
 
 		void load_file(uint16_t addr, const std::string &path, bool is_bootrom)

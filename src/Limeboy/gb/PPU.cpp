@@ -102,43 +102,41 @@ void Limeboy::DMG::PPU::step()
 				if (LCDC & 0b00000010)
 				{
 					// To-Do: implement 10 obj per scanline limit?
-					for (int i = 0; i < 40; i++)
+					for (int obj = 0; obj < 40; obj++)
 					{
 						// Read OBJ attributes from OAM
-						int obj_x = DMG::mmu.memory[0xFE01 + (i*4)] - 8;
-						int obj_y = DMG::mmu.memory[0xFE00 + (i*4)] - 16;
+						int obj_x = DMG::mmu.memory[0xFE01 + (obj*4)] - 8;
+						int obj_y = DMG::mmu.memory[0xFE00 + (obj*4)] - 16;
 						uint8_t obj_h = (LCDC & 0b00000100) ? 16 : 8;
-						uint8_t obj_attr = DMG::mmu.memory[0xFE03 + (i*4)];
+						uint8_t obj_attr = DMG::mmu.memory[0xFE03 + (obj*4)];
 
 						// Skip if BG+Window priority
 						if (obj_attr & 0x80 && lcd[y*160+x] != dmg_palette[0]) continue;
-
-						// Skip if out of dimensions
-						if (x < obj_x || y < obj_y) continue;
-						if (x >= obj_x+8 || y >= obj_y+obj_h) continue;
-						if (x >= 160 || y >= 144) continue;
-
-						// Get tile number and address using OAM tilemap
-						const uint8_t tileNum = DMG::mmu.memory[0xFE02 + (i*4)];
-						const uint16_t tileAddr = 0x8000 + tileNum*16;
-
-						// Get tile pixel coordinates
-						uint8_t tileX = (x-obj_x);
-						uint8_t tileY = (y-obj_y) % 8;
-						if (obj_attr & 0x20) tileX = 7-tileX; // flipX
-						if (obj_attr & 0x40) tileY = 7-tileY; // flipY
-
-						// Extract and decode color index from tiledata
-						const uint8_t LSB = (DMG::mmu.memory[tileAddr + tileY*2] >> (7-tileX)) & 1;
-						const uint8_t MSB = (DMG::mmu.memory[tileAddr + tileY*2 + 1] >> (7-tileX)) & 1;
-						const uint8_t color_id = (MSB << 1) | LSB;
-						uint8_t color = (((obj_attr & 0x10) ? OBP1 : OBP0) >> (color_id<<1)) & 3;
-						switch (color)
+						if (x >= obj_x && y >= obj_y && x < obj_x+8 && y < obj_y+obj_h && x < 160 && y < 144)
 						{
-							default: break;
-							case 1: lcd[y*160+x] = dmg_palette[1]; break;
-							case 2: lcd[y*160+x] = dmg_palette[2]; break;
-							case 3: lcd[y*160+x] = dmg_palette[3]; break;
+
+							// Get tile number and address using OAM tilemap
+							const uint8_t tileNum = DMG::mmu.memory[0xFE02 + (obj*4)];
+							const uint16_t tileAddr = 0x8000 + tileNum*16;
+
+							// Get tile pixel coordinates
+							uint8_t tileX = (x-obj_x);
+							uint8_t tileY = (y-obj_y) % 8;
+							if (obj_attr & 0x20) tileX = 7-tileX; // flipX
+							if (obj_attr & 0x40) tileY = 7-tileY; // flipY
+
+							// Extract and decode color index from tiledata
+							const uint8_t LSB = (DMG::mmu.memory[tileAddr + tileY*2] >> (7-tileX)) & 1;
+							const uint8_t MSB = (DMG::mmu.memory[tileAddr + tileY*2 + 1] >> (7-tileX)) & 1;
+							const uint8_t color_id = (MSB << 1) | LSB;
+							uint8_t color = (((obj_attr & 0x10) ? OBP1 : OBP0) >> (color_id<<1)) & 3;
+							switch (color)
+							{
+								default: break;
+								case 1: lcd[y*160+x] = dmg_palette[1]; break;
+								case 2: lcd[y*160+x] = dmg_palette[2]; break;
+								case 3: lcd[y*160+x] = dmg_palette[3]; break;
+							}
 						}
 					}
 				}

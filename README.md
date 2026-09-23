@@ -14,6 +14,7 @@ The following resources were used in the making of this project:
   * [Development of [q00.gb] - EmuDev.de](https://emudev.de/gameboy-emulator/overview/)
   * [Development of Goholint - Tigris.fr](https://blog.tigris.fr/2019/07/06/writing-an-emulator-its-all-about-the-journey/)
   * [Development of Coffee GB - Rekawek.eu](https://blog.rekawek.eu/2017/02/09/coffee-gb/)
+  * [Gameboy - CodeSlinger.co.uk](http://www.codeslinger.co.uk/pages/projects/gameboy.html)
   * [Development of Play Kid - Toni Sagristà](https://tonisagrista.com/blog/2026/playkid/)
 * [How Graphics worked on the Nintendo Game Boy | MVG](https://www.youtube.com/watch?v=zQE1K074v3s)
 

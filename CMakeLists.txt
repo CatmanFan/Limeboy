@@ -13,7 +13,7 @@ elseif (APPLE)
 else()
 dkp_target_generate_symbol_list(${PROJECT_NAME})
 endif()
-target_compile_options(${PROJECT_NAME} PRIVATE -O2 -Wall)
+target_compile_options(${PROJECT_NAME} PRIVATE -O2 -Wall -Wimplicit-fallthrough)
 # -------------------------------------------
 
 # Core source files
