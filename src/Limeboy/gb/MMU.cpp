@@ -9,7 +9,19 @@ uint8_t DMG::MMU::read8(uint16_t addr)
 {
 	// Access denied if VRAM/OAM is being accessed by PPU
 	if (addr >= 0x8000 && addr <= 0x9FFF && (DMG::mmu.memory[0xFF41] & 0b11) == 3) return 0xFF;
-	if (addr >= 0xFE00 && addr <= 0xFE9F && (DMG::mmu.memory[0xFF41] & 0b11) >= 2) return 0xFF;
+	else if (addr >= 0xFE00 && addr <= 0xFE9F && (DMG::mmu.memory[0xFF41] & 0b11) >= 2) return 0xFF;
+	else if (addr == 0xFF00)
+	{
+		switch (memory[addr] & 0b00110000)
+		{
+			default:
+				return (memory[addr] & 0xF0) |  0x0F;
+			case 0x10: // SsBA
+				return (memory[addr] & 0xF0) | (!DMG::b_start << 3) | (!DMG::b_select << 2) | (!DMG::b_b << 1) | !DMG::b_a;
+			case 0x20: // D-Pad
+				return (memory[addr] & 0xF0) | (!DMG::b_down << 3) | (!DMG::b_up << 2) | (!DMG::b_left << 1) | !DMG::b_right;
+		}
+	}
 	else
 	{
 		switch (memory[0x0147])

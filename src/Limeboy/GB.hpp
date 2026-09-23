@@ -212,10 +212,17 @@ namespace Limeboy
 			#undef DIV
 		}
 
+		static inline bool b_up = false;
+		static inline bool b_down = false;
+		static inline bool b_left = false;
+		static inline bool b_right = false;
+		static inline bool b_a = false;
+		static inline bool b_b = false;
+		static inline bool b_start = false;
+		static inline bool b_select = false;
+
 		void step()
 		{
-			mmu.memory[0xFF00] |= 0b1111; // to-do
-
 			cpu.step();
 			ppu.step();
 			update_timer();

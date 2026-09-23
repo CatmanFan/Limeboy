@@ -304,17 +304,14 @@ int main(int argc, char** argv)
 					#ifdef AGB_MODE
 						// to-do
 					#else // DMG/CGB_MODE
-						/*gameboy.update_buttons
-						(
-							e.key.keysym.sym == SDLK_x && e.key.state == SDL_PRESSED,
-							e.key.keysym.sym == SDLK_c && e.key.state == SDL_PRESSED,
-							e.key.keysym.sym == SDLK_RETURN && e.key.state == SDL_PRESSED,
-							e.key.keysym.sym == SDLK_SPACE && e.key.state == SDL_PRESSED,
-							e.key.keysym.sym == SDLK_UP && e.key.state == SDL_PRESSED,
-							e.key.keysym.sym == SDLK_DOWN && e.key.state == SDL_PRESSED,
-							e.key.keysym.sym == SDLK_LEFT && e.key.state == SDL_PRESSED,
-							e.key.keysym.sym == SDLK_RIGHT && e.key.state == SDL_PRESSED
-						);*/
+						gameboy.b_a			= e.key.keysym.sym == SDLK_x && e.key.state == SDL_PRESSED;
+						gameboy.b_b			= e.key.keysym.sym == SDLK_c && e.key.state == SDL_PRESSED;
+						gameboy.b_start		= e.key.keysym.sym == SDLK_RETURN && e.key.state == SDL_PRESSED;
+						gameboy.b_select	= e.key.keysym.sym == SDLK_SPACE && e.key.state == SDL_PRESSED;
+						gameboy.b_up		= e.key.keysym.sym == SDLK_UP && e.key.state == SDL_PRESSED;
+						gameboy.b_down		= e.key.keysym.sym == SDLK_DOWN && e.key.state == SDL_PRESSED;
+						gameboy.b_left		= e.key.keysym.sym == SDLK_LEFT && e.key.state == SDL_PRESSED;
+						gameboy.b_right		= e.key.keysym.sym == SDLK_RIGHT && e.key.state == SDL_PRESSED;
 					#endif
 					}
 					break;
