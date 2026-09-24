@@ -13,7 +13,7 @@
 #define WY			DMG::mmu.memory[0xFF4A]
 #define WX			DMG::mmu.memory[0xFF4B]
 
-#define SET_MODE(V)	{ STAT &= ~0b11; STAT |= V; }
+#define SET_MODE(V)	{ STAT &= ~0b11; STAT |= V; set_stat_line(); }
 
 using namespace Limeboy;
 
@@ -23,7 +23,7 @@ uint8_t Limeboy::DMG::PPU::get_bg_window_pixel(size_t dot, size_t scanline, bool
 	const uint8_t tmY = scanline / 8;
 
 	// Get tile number index from tilemap
-	const uint8_t tileNum = DMG::mmu.memory[((LCDC & (isWindow ? 0b01000000 : 0b00001000)) == 0 ? 0x9800 : 0x9C00) + tmY*32 + tmX];
+	const uint8_t tileNum = DMG::mmu.memory[((LCDC & (isWindow ? 0x40 : 0x08)) ? 0x9C00 : 0x9800) + tmY*32 + tmX];
 	const uint16_t tileData_Addr = !(LCDC & 0x10) && tileNum < 128 ? 0x9000 : 0x8000;
 	const uint16_t tileAddr = tileData_Addr + tileNum*16;
 
@@ -37,18 +37,38 @@ uint8_t Limeboy::DMG::PPU::get_bg_window_pixel(size_t dot, size_t scanline, bool
 	return (BGP >> (color_id<<1)) & 3;
 }
 
+void Limeboy::DMG::PPU::set_stat_line()
+{
+	bool old_stat_line = stat_line;
+	stat_line = (LYC == LY && (STAT & 0x40))
+			 || ((STAT & 0b11) == 0 && (STAT & 0x08))
+			 || ((STAT & 0b11) == 1 && (STAT & 0x10))
+			 || ((STAT & 0b11) == 2 && (STAT & 0x20));
+
+	if (old_stat_line != stat_line && old_stat_line == false)
+	{
+		DMG::cpu.raise_irq(2);
+	}
+}
+
 void Limeboy::DMG::PPU::step()
 {
+	// Report STAT[2] (LYC==LY bit) every 4 dots (or M-cycle)
+	if (dot % 4 == 0)
+	{
+		if (LYC == LY) {
+			STAT |= 0x04;
+			set_stat_line();
+		}
+		else
+			STAT &= ~0x04;
+	}
+
+	// Set VBlank behaviour
 	if (LY == 144)
 	{
 		SET_MODE(1)
-
-		// VBlank interrupt signal
-		DMG::cpu.raise_irq(0b00001);
-
-		// STAT interrupt signal
-		if (STAT & 0b0010'0'00)
-			DMG::cpu.raise_irq(0b00010);
+		DMG::cpu.raise_irq(1);
 	}
 
 	if (LY < 144)
@@ -70,7 +90,7 @@ void Limeboy::DMG::PPU::step()
 			if (LCDC & 0x80)
 			{
 				// Draw BG layer
-				if ((LCDC & 0b00000001) && !((LCDC & 0b00100001) == 0b00100001 && WX == 7 && WY == 0))
+				if ((LCDC & 0x01) && !((LCDC & 0x21) == 0x21 && WX == 7 && WY == 0))
 				{
 					x_adj = (x + SCX) % 256;
 					y_adj = (y + SCY) % 256;
@@ -84,7 +104,7 @@ void Limeboy::DMG::PPU::step()
 				}
 
 				// Draw Window layer
-				if ((LCDC & 0b00100001) == 0b00100001 && WX >= 0 && WX <= 166 && WY >= 0 && WY <= 143)
+				if ((LCDC & 0x20) && WX >= 0 && WX <= 166 && WY >= 0 && WY <= 143)
 				{
 					x_adj = x + (WX - 7);
 					y_adj = y + WY;
@@ -107,27 +127,27 @@ void Limeboy::DMG::PPU::step()
 						// Read OBJ attributes from OAM
 						int obj_x = DMG::mmu.memory[0xFE01 + (obj*4)] - 8;
 						int obj_y = DMG::mmu.memory[0xFE00 + (obj*4)] - 16;
-						uint8_t obj_h = (LCDC & 0b00000100) ? 16 : 8;
 						uint8_t obj_attr = DMG::mmu.memory[0xFE03 + (obj*4)];
+						uint8_t obj_h = (LCDC & 0b00000100) ? 16 : 8;
 
 						// Skip if BG+Window priority
-						if (obj_attr & 0x80 && lcd[y*160+x] != dmg_palette[0]) continue;
-						if (x >= obj_x && y >= obj_y && x < obj_x+8 && y < obj_y+obj_h && x < 160 && y < 144)
+						if ((obj_attr & 0x80) && lcd[y*160+x] != dmg_palette[0])
+							continue;
+						else if (x >= obj_x && y >= obj_y
+						 && x < obj_x+8 && y < obj_y+obj_h
+						 && x < 160 && y < 144)
 						{
-
 							// Get tile number and address using OAM tilemap
 							const uint8_t tileNum = DMG::mmu.memory[0xFE02 + (obj*4)];
 							const uint16_t tileAddr = 0x8000 + tileNum*16;
 
 							// Get tile pixel coordinates
-							uint8_t tileX = (x-obj_x);
-							uint8_t tileY = (y-obj_y) % 8;
-							if (obj_attr & 0x20) tileX = 7-tileX; // flipX
-							if (obj_attr & 0x40) tileY = 7-tileY; // flipY
+							const uint8_t tileX = (x-obj_x) % 8;
+							const uint8_t tileY = (y-obj_y) % 8;
 
 							// Extract and decode color index from tiledata
-							const uint8_t LSB = (DMG::mmu.memory[tileAddr + tileY*2] >> (7-tileX)) & 1;
-							const uint8_t MSB = (DMG::mmu.memory[tileAddr + tileY*2 + 1] >> (7-tileX)) & 1;
+							const uint8_t LSB = (DMG::mmu.memory[tileAddr + ((obj_attr & 0x40) ? 7-tileY : tileY)*2] >> ((obj_attr & 0x20) ? tileX : 7-tileX)) & 1;
+							const uint8_t MSB = (DMG::mmu.memory[tileAddr + ((obj_attr & 0x40) ? 7-tileY : tileY)*2 + 1] >> ((obj_attr & 0x20) ? tileX : 7-tileX)) & 1;
 							const uint8_t color_id = (MSB << 1) | LSB;
 							uint8_t color = (((obj_attr & 0x10) ? OBP1 : OBP0) >> (color_id<<1)) & 3;
 							switch (color)
@@ -157,20 +177,6 @@ void Limeboy::DMG::PPU::step()
 
 		if (WY == LY)
 			y_condition = true;
-
-		// LY=LYC
-		if (LYC == LY)
-		{
-			STAT |= 0x04; // LYC == LY flag
-
-			// STAT interrupt signal
-			if (STAT & 0x40)
-				DMG::cpu.raise_irq(0x02);
-		}
-		else
-		{
-			STAT &= ~0x04; // LYC == LY flag
-		}
 	}
 	else
 		dot++;

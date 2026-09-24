@@ -267,6 +267,7 @@ int main(int argc, char** argv)
 		SDL screen;
 	#endif
 	bool has_quit = false;
+	bool throttled = false;
 
 	while (!has_quit)
 	{
@@ -338,8 +339,11 @@ int main(int argc, char** argv)
 					#endif
 
 					// Sleep until next frame polled (59.73 Hz)
-					const std::chrono::duration<uint32_t, std::nano> t_duration = std::chrono::steady_clock::now() - time;
-					if (t_duration.count() < 16666666) std::this_thread::sleep_for(std::chrono::nanoseconds(16666666 - t_duration.count()));
+					if (throttled)
+					{
+						const std::chrono::duration<uint32_t, std::nano> t_duration = std::chrono::steady_clock::now() - time;
+						if (t_duration.count() < 16666666) std::this_thread::sleep_for(std::chrono::nanoseconds(16666666 - t_duration.count()));
+					}
 				}
 			#endif
 		#endif
@@ -382,6 +386,8 @@ int main(int argc, char** argv)
 				#else
 				ImGui::Checkbox("Running", &active);
 				ImGui::SameLine();
+				ImGui::Checkbox("Limit framerate", &throttled);
+				ImGui::Separator();
 				if (active) ImGui::BeginDisabled();
 				if (ImGui::Button("Step intr."))
 				{

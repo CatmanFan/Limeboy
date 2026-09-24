@@ -56,7 +56,7 @@ namespace Limeboy
 			size_t dot;
 			int render_dot;
 			bool y_condition;
-			bool frame_ready;
+			bool stat_line;
 
 			// for VRAM viewer?
 			// uint32_t bg[256*256];
@@ -67,14 +67,19 @@ namespace Limeboy
 
 			void step();
 			uint8_t get_bg_window_pixel(size_t dot, size_t scanline, bool isWindow);
+			void set_stat_line();
 
 			PPU()
 			{
-				frame_ready = false;
-				dmg_palette[0] = 0xE0E0E0FF;
-				dmg_palette[1] = 0xAAAAAAFF;
-				dmg_palette[2] = 0x555555FF;
-				dmg_palette[3] = 0x000000FF;
+				dmg_palette[0] = 0xFFFFFFFF;
+				dmg_palette[1] = 0xC0C0C0FF;
+				dmg_palette[2] = 0x606060FF;
+				dmg_palette[3] = 0x282828FF;
+
+				// dmg_palette[0] = 0xE0E0E0FF;
+				// dmg_palette[1] = 0xAAAAAAFF;
+				// dmg_palette[2] = 0x555555FF;
+				// dmg_palette[3] = 0x000000FF;
 			}
 		} ppu;
 

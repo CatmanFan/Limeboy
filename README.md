@@ -36,3 +36,6 @@ The following resources were used in the making of this project:
 #### ARM7TDMI
 * [ARM7TDMI datasheet](https://www.dwedit.org/files/ARM7TDMI.pdf)
 * [ARM Assembly Basics](https://azeria-labs.com/writing-arm-assembly-part-1/)
+
+## To-Do:
+* Add FIFO to GameBoy PPU
