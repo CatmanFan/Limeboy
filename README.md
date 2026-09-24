@@ -34,6 +34,7 @@ The following resources were used in the making of this project:
 * [How Graphics worked on the Nintendo Game Boy Advance | MVG](https://www.youtube.com/watch?v=mpNWEbZdXNw)
 
 #### ARM7TDMI
+* [ARM Architecture Reference Manual (July 1996)](https://archive.org/details/SCE-ARMref-Jul1996)
 * [ARM7TDMI datasheet](https://www.dwedit.org/files/ARM7TDMI.pdf)
 * [ARM Assembly Basics](https://azeria-labs.com/writing-arm-assembly-part-1/)
 

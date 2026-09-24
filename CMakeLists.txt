@@ -24,6 +24,7 @@ target_sources(${PROJECT_NAME} PRIVATE
 	src/Limeboy/gb/CPU.cpp
 	src/Limeboy/gb/MMU.cpp
 	src/Limeboy/gb/PPU.cpp
+	src/Limeboy/gba/ARM7TDMI.cpp
 )
 
 # Platform build specific

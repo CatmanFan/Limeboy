@@ -15,10 +15,6 @@
 // #define USE_SINGLE_STEP_TESTS
 #endif
 
-#ifdef AGB_MODE
-#error "Game Boy Advance emulation not implemented."
-#endif
-
 #ifdef USE_IMGUI
 	#include "imgui.h"
 	#include "imgui_memory_editor.h"
@@ -235,11 +231,19 @@ int main(int argc, char** argv)
 
 	#ifdef AGB_MODE
 
+		Limeboy::AGB gba;
 
+		std::error_code ec;
+		if (access(argv[1], F_OK) == 0 && std::filesystem::is_regular_file(argv[1], ec))
+			gba.load_file(0x08000000, argv[1]);
+
+		if (access(argv[2], F_OK) == 0)
+			gba.load_file(0x00000000, argv[2]);
 
 	#else // DMG/CGB_MODE
 
 		Limeboy::DMG gameboy;
+
 		#ifndef USE_SINGLE_STEP_TESTS
 			std::error_code ec;
 			if (access(argv[1], F_OK) == 0 && std::filesystem::is_regular_file(argv[1], ec))
@@ -250,6 +254,7 @@ int main(int argc, char** argv)
 			else
 				gameboy.reset();
 		#endif
+
 	#endif
 
 	#ifdef USE_IMGUI
@@ -259,6 +264,7 @@ int main(int argc, char** argv)
 		Init_ImGui();
 
 		#ifdef AGB_MODE
+			framebuffer = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STREAMING, 240, 160);
 		#else // DMG/CGB_MODE
 			framebuffer = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STREAMING, 160, 144);
 		#endif
@@ -290,6 +296,7 @@ int main(int argc, char** argv)
 					{
 					#ifdef AGB_MODE
 
+						gba.step();
 
 					#else // DMG/CGB_MODE
 
@@ -323,6 +330,7 @@ int main(int argc, char** argv)
 		#ifndef USE_SINGLE_STEP_TESTS
 			#ifdef AGB_MODE
 				static bool active = false;
+				gba.must_log = true;
 			#else // DMG/CGB_MODE
 				static bool active = true;
 				gameboy.must_log = !active;
@@ -359,6 +367,19 @@ int main(int argc, char** argv)
 			ImGui::Begin("Information", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
 				#ifdef AGB_MODE
 					static MemoryEditor mem_editor;
+					mem_editor.DrawWindow("Memory Editor (BIOS)", gba.bus.BIOS, 0x4000);
+					mem_editor.DrawWindow("Memory Editor (Flash ROM)", gba.bus.FlashROM, 0x2000000);
+
+					ImGui::Text("R0:   %08X   R1:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R0), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R1));
+					ImGui::Text("R2:   %08X   R3:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R2), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R3));
+					ImGui::Text("R4:   %08X   R5:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R4), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R5));
+					ImGui::Text("R6:   %08X   R7:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R6), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R7));
+					ImGui::Text("R8:   %08X   R9:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R8), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R9));
+					ImGui::Text("R10:  %08X   R11: %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R10), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R11));
+					ImGui::Text("R12:  %08X   SP:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R12), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R13));
+					ImGui::Text("LR:   %08X   PC:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R14), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R15));
+					ImGui::Text("CPSR: %08X", gba.cpu.CPSR);
+					ImGui::Text("Imm4: %02X%02X%02X%02X", gba.bus.read8(gba.cpu.R[15]), gba.bus.read8(gba.cpu.R[15]+1), gba.bus.read8(gba.cpu.R[15]+2), gba.bus.read8(gba.cpu.R[15]+3));
 
 					ImGui::Separator();
 				#else // DMG/CGB_MODE
@@ -393,6 +414,8 @@ int main(int argc, char** argv)
 				{
 					#ifdef AGB_MODE
 
+						gba.step();
+
 					#else // DMG/CGB_MODE
 
 						do { gameboy.step(); } while (gameboy.cpu.ops.size() != 0 || gameboy.cpu.ticks != 0);
@@ -404,6 +427,9 @@ int main(int argc, char** argv)
 				if (ImGui::Button("Step frame"))
 				{
 					#ifdef AGB_MODE
+
+						for (int i = 0; i < 279620; i++)
+							gba.step();
 
 					#else // DMG/CGB_MODE
 
@@ -418,6 +444,7 @@ int main(int argc, char** argv)
 				if (ImGui::Button("Reset"))
 				{
 					#ifdef AGB_MODE
+						gba.reset();
 					#else // DMG/CGB_MODE
 						gameboy.reset();
 					#endif
