@@ -7,6 +7,7 @@
 #include <cassert>
 #include <deque>
 #include <functional>
+#include <cmath>
 
 namespace Limeboy
 {
@@ -59,27 +60,49 @@ namespace Limeboy
 			bool stat_line;
 
 			// for VRAM viewer?
-			// uint32_t bg[256*256];
-			// uint32_t window[256*256];
-			// uint32_t obj[256*256];
+			uint32_t bg[256*256];
+			uint32_t window[256*256];
+			uint32_t obj[256*256];
 			uint32_t lcd[160*144];
-			uint32_t dmg_palette[4];
+			struct
+			{
+				uint32_t bg[4];
+				uint32_t obj0[3];
+				uint32_t obj1[3];
+			} palette;
 
 			void step();
 			uint8_t get_bg_window_pixel(size_t dot, size_t scanline, bool isWindow);
+			// void render_planes();
 			void set_stat_line();
 
 			PPU()
 			{
-				dmg_palette[0] = 0xFFFFFFFF;
-				dmg_palette[1] = 0xC0C0C0FF;
-				dmg_palette[2] = 0x606060FF;
-				dmg_palette[3] = 0x282828FF;
+				// palette.bg[0] = 0xFFFFFFFF;
+				// palette.bg[1] = 0x8B8CDEFF;
+				// palette.bg[2] = 0x53528CFF;
+				// palette.bg[3] = 0x000000FF;
 
-				// dmg_palette[0] = 0xE0E0E0FF;
-				// dmg_palette[1] = 0xAAAAAAFF;
-				// dmg_palette[2] = 0x555555FF;
-				// dmg_palette[3] = 0x000000FF;
+				// palette.obj0[0] = 0xFFAD63FF;
+				// palette.obj0[1] = 0x833100FF;
+				// palette.obj0[2] = 0x000000FF;
+
+				// palette.obj1[0] = 0xFF8584FF;
+				// palette.obj1[1] = 0x943A3AFF;
+				// palette.obj1[2] = 0x000000FF;
+
+				palette.bg[0] = 0xFFFFFFFF;
+				palette.bg[1] = 0x7BFF30FF;
+				palette.bg[2] = 0x0163C6FF;
+				palette.bg[3] = 0x000000FF;
+
+				palette.obj0[0] = 0xFF8584FF;
+				palette.obj0[1] = 0x943A3AFF;
+				palette.obj0[2] = 0x000000FF;
+
+				palette.obj1[0] = 0xFF8584FF;
+				palette.obj1[1] = 0x943A3AFF;
+				palette.obj1[2] = 0x000000FF;
 			}
 		} ppu;
 

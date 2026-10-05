@@ -85,7 +85,7 @@ void Limeboy::DMG::PPU::step()
 			int y = LY;
 			int x_adj, y_adj;
 
-			lcd[y*160+x] = dmg_palette[0];
+			lcd[y*160+x] = palette.bg[0];
 
 			if (LCDC & 0x80)
 			{
@@ -97,9 +97,9 @@ void Limeboy::DMG::PPU::step()
 					uint8_t color = get_bg_window_pixel(x_adj, y_adj, false);
 					switch (color)
 					{
-						case 1: lcd[y*160+x] = dmg_palette[1]; break;
-						case 2: lcd[y*160+x] = dmg_palette[2]; break;
-						case 3: lcd[y*160+x] = dmg_palette[3]; break;
+						case 1: lcd[y*160+x] = palette.bg[1]; break;
+						case 2: lcd[y*160+x] = palette.bg[2]; break;
+						case 3: lcd[y*160+x] = palette.bg[3]; break;
 					}
 				}
 
@@ -111,10 +111,10 @@ void Limeboy::DMG::PPU::step()
 					uint8_t color = get_bg_window_pixel(x_adj, y_adj, true);
 					switch (color)
 					{
-						// case 0: lcd[y*160+x] = dmg_palette[0]; break;
-						case 1: lcd[y*160+x] = dmg_palette[1]; break;
-						case 2: lcd[y*160+x] = dmg_palette[2]; break;
-						case 3: lcd[y*160+x] = dmg_palette[3]; break;
+						// case 0: lcd[y*160+x] = palette.bg[0]; break;
+						case 1: lcd[y*160+x] = palette.bg[1]; break;
+						case 2: lcd[y*160+x] = palette.bg[2]; break;
+						case 3: lcd[y*160+x] = palette.bg[3]; break;
 					}
 				}
 
@@ -131,8 +131,9 @@ void Limeboy::DMG::PPU::step()
 						uint8_t obj_h = (LCDC & 0b00000100) ? 16 : 8;
 
 						// Skip if BG+Window priority
-						if ((obj_attr & 0x80) && lcd[y*160+x] != dmg_palette[0])
+						if ((obj_attr & 0x80) && lcd[y*160+x] != palette.bg[0])
 							continue;
+
 						else if (x >= obj_x && y >= obj_y
 						 && x < obj_x+8 && y < obj_y+obj_h
 						 && x < 160 && y < 144)
@@ -153,9 +154,9 @@ void Limeboy::DMG::PPU::step()
 							switch (color)
 							{
 								default: break;
-								case 1: lcd[y*160+x] = dmg_palette[1]; break;
-								case 2: lcd[y*160+x] = dmg_palette[2]; break;
-								case 3: lcd[y*160+x] = dmg_palette[3]; break;
+								case 1: lcd[y*160+x] = (obj_attr & 0x10) ? palette.obj1[0] : palette.obj0[0]; break;
+								case 2: lcd[y*160+x] = (obj_attr & 0x10) ? palette.obj1[1] : palette.obj0[1]; break;
+								case 3: lcd[y*160+x] = (obj_attr & 0x10) ? palette.obj1[2] : palette.obj0[2]; break;
 							}
 						}
 					}
