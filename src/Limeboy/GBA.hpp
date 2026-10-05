@@ -101,7 +101,7 @@ namespace Limeboy
 							default: return R[index];
 							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: return R[13];
 							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: return R[14];
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15];
+							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + ((CPSR & fT) ? 4 : 8);
 
 							case A7TDMI_Regs::SPSR:
 								assert(0 && "Illegal operation.");
@@ -113,7 +113,7 @@ namespace Limeboy
 						switch (index)
 						{
 							default: return R[index];
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15];
+							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + ((CPSR & fT) ? 4 : 8);
 
 							case A7TDMI_Regs::R8: return R8_fiq;
 							case A7TDMI_Regs::R9: return R9_fiq;
@@ -130,7 +130,7 @@ namespace Limeboy
 						switch (index)
 						{
 							default: return R[index];
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15];
+							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + ((CPSR & fT) ? 4 : 8);
 
 							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: return R13_svc;
 							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: return R14_svc;
@@ -142,7 +142,7 @@ namespace Limeboy
 						switch (index)
 						{
 							default: return R[index];
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15];
+							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + ((CPSR & fT) ? 4 : 8);
 
 							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: return R13_abt;
 							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: return R14_abt;
@@ -154,7 +154,7 @@ namespace Limeboy
 						switch (index)
 						{
 							default: return R[index];
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15];
+							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + ((CPSR & fT) ? 4 : 8);
 
 							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: return R13_irq;
 							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: return R14_irq;
@@ -166,7 +166,7 @@ namespace Limeboy
 						switch (index)
 						{
 							default: return R[index];
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15];
+							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + ((CPSR & fT) ? 4 : 8);
 
 							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: return R13_und;
 							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: return R14_und;
@@ -390,25 +390,26 @@ namespace Limeboy
 
 			size_t cycles = 0;
 
-			void arm_bx(uint32_t instr);
-			void arm_b_bl(uint32_t instr);
-			void arm_mul_mla(uint32_t instr);
-			void arm_mull_mlal(uint32_t instr);
-			void arm_swp(uint32_t instr);
-
 			size_t pipeline_next_fetch;
 			bool pipeline_needs_flush;
-			struct
+			struct Pipeline
 			{
 				union
 				{
-					uint16_t opcodeT;
-					uint32_t opcode;
+					uint16_t halfword;
+					uint32_t word;
 				};
 				uint32_t addr;
 				bool filled;
 				enum ARM7TDMI_Instr type;
-			} pipelines[3];
+			};
+			struct Pipeline pipelines[3];
+
+			void arm_bx(struct Pipeline &instr);
+			void arm_b_bl(struct Pipeline &instr);
+			void arm_mul_mla(struct Pipeline &instr);
+			void arm_mull_mlal(struct Pipeline &instr);
+			void arm_swp(struct Pipeline &instr);
 
 			void fetch();
 			void decode();
