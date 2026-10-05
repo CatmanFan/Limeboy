@@ -37,6 +37,7 @@ The following resources were used in the making of this project:
 * [ARM Architecture Reference Manual (July 1996)](https://archive.org/details/SCE-ARMref-Jul1996)
 * [ARM7TDMI datasheet](https://www.dwedit.org/files/ARM7TDMI.pdf)
 * [ARM Assembly Basics](https://azeria-labs.com/writing-arm-assembly-part-1/)
+* [GB Enhanced+ source code](https://github.com/shonumi/gbe-plus) (licensed under GPL-2.0)
 
 ## To-Do:
 * Add FIFO to GameBoy PPU

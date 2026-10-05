@@ -9,10 +9,11 @@
 #include "Limeboy/Limeboy.hpp"
 
 #define USE_IMGUI
-// #define AGB_MODE
-
-#ifndef AGB_MODE
-// #define USE_SINGLE_STEP_TESTS
+#define AGB_MODE
+#ifdef AGB_MODE
+	#define USE_SINGLE_STEP_TESTS
+#else
+	// #define USE_SINGLE_STEP_TESTS
 #endif
 
 #ifdef USE_IMGUI
@@ -110,110 +111,340 @@
 	#include <fstream>
 	#include "tests/json.hpp"
 	using json = nlohmann::json;
-	static void Run_Test(Limeboy::DMG &gameboy)
-	{
-		int test = 0;
-		int file = 0;
 
-		for (const auto & json_path : std::filesystem::directory_iterator("D:/EmuDev/Limeboy/json/"))
+	#ifdef AGB_MODE
+
+		static void Run_Test(Limeboy::AGB &gba)
 		{
-			std::ifstream jStream(json_path.path());
-			json j = json::parse(jStream);
+			system("cls");
 
-			int pc = 0, sp = 0, a = 0, b = 0, c = 0, d = 0, e = 0, h = 0, l = 0, f = 0, ime = 0;
-
-			if (test >= (int)j.size()) test = 0;
-			while (test < (int)j.size())
+			for (const auto & bin_path : std::filesystem::directory_iterator("C:/Users/Mr._Lechkar/Desktop/ARM7TDMI/encoded/"))
 			{
-				gameboy.cpu.PC = j[test]["initial"]["pc"].get<uint16_t>();
-				gameboy.cpu.SP = j[test]["initial"]["sp"].get<uint16_t>();
-				gameboy.cpu.A = j[test]["initial"]["a"].get<uint8_t>();
-				gameboy.cpu.B = j[test]["initial"]["b"].get<uint8_t>();
-				gameboy.cpu.C = j[test]["initial"]["c"].get<uint8_t>();
-				gameboy.cpu.D = j[test]["initial"]["d"].get<uint8_t>();
-				gameboy.cpu.E = j[test]["initial"]["e"].get<uint8_t>();
-				gameboy.cpu.fZ = (j[test]["initial"]["f"].get<uint8_t>() & 0x80) != 0;
-				gameboy.cpu.fN = (j[test]["initial"]["f"].get<uint8_t>() & 0x40) != 0;
-				gameboy.cpu.fH = (j[test]["initial"]["f"].get<uint8_t>() & 0x20) != 0;
-				gameboy.cpu.fC = (j[test]["initial"]["f"].get<uint8_t>() & 0x10) != 0;
-				gameboy.cpu.H = j[test]["initial"]["h"].get<uint8_t>();
-				gameboy.cpu.L = j[test]["initial"]["l"].get<uint8_t>();
-				gameboy.cpu.fIME = (j[test]["initial"].contains("ie") && j[test]["initial"]["ie"].get<uint8_t>() == 1)
-								|| (j[test]["initial"].contains("ei") && j[test]["initial"]["ei"].get<uint8_t>() == 1)
-								|| j[test]["initial"]["ime"].get<uint8_t>() == 1;
+				printf("\n----- %ls -----\n", bin_path.path().stem().c_str());
+				std::ifstream fStream(bin_path.path(), std::ios_base::in | std::ios_base::binary);
 
-				memset(gameboy.mmu.memory, 0, sizeof(gameboy.mmu.memory));
-				for (size_t i = 0; i < j[test]["initial"]["ram"].size(); i++)
+				struct State
 				{
-					gameboy.mmu.memory[j[test]["initial"]["ram"][i][0].get<uint16_t>()] = j[test]["initial"]["ram"][i][1].get<uint8_t>();
+					uint32_t R[16];
+					uint32_t R_fiq[7];
+					uint32_t R_svc[2];
+					uint32_t R_abt[2];
+					uint32_t R_irq[2];
+					uint32_t R_und[2];
+					uint32_t CPSR;
+					uint32_t SPSR[5];
+					uint32_t pipeline[2];
+					uint32_t access;
+				};
+				struct State matched = {{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}};
+
+				uint32_t checksum;
+				size_t tests;
+
+				#define READ_WORD(VARIABLE, POS) { \
+					char word[4]; \
+					fStream.seekg((POS), std::ios::beg); \
+					fStream.read((char*)&word[0], 4); \
+					VARIABLE = ((unsigned char)word[3] << 24) | ((unsigned char)word[2] << 16) | ((unsigned char)word[1] << 8) | (unsigned char)word[0]; \
 				}
 
-				do
-				{
-					gameboy.step();
-					gameboy.cpu.fHALT = false;
-				} while (gameboy.cpu.ops.size() != 0 || gameboy.cpu.PC != j[test]["final"]["pc"].get<uint16_t>());
+				READ_WORD(checksum, 0)
+				if (checksum != 0xD33DBAE0) continue;
 
-				pc += gameboy.cpu.PC == j[test]["final"]["pc"].get<uint16_t>();
-				sp += gameboy.cpu.SP == j[test]["final"]["sp"].get<uint16_t>();
-				a += gameboy.cpu.A == j[test]["final"]["a"].get<uint8_t>();
-				b += gameboy.cpu.B == j[test]["final"]["b"].get<uint8_t>();
-				c += gameboy.cpu.C == j[test]["final"]["c"].get<uint8_t>();
-				d += gameboy.cpu.D == j[test]["final"]["d"].get<uint8_t>();
-				e += gameboy.cpu.E == j[test]["final"]["e"].get<uint8_t>();
-				h += gameboy.cpu.H == j[test]["final"]["h"].get<uint8_t>();
-				l += gameboy.cpu.L == j[test]["final"]["l"].get<uint8_t>();
-				uint8_t flag = (gameboy.cpu.fZ << 7) | (gameboy.cpu.fN << 6) | (gameboy.cpu.fH << 5) | (gameboy.cpu.fC << 4);
-				f += flag == j[test]["final"]["f"].get<uint8_t>();
-				ime += gameboy.cpu.fIME == ((j[test]["final"].contains("ie") && j[test]["final"]["ie"].get<uint8_t>() == 1)
-										 || (j[test]["final"].contains("ei") && j[test]["final"]["ei"].get<uint8_t>() == 1)
-										 || j[test]["final"]["ime"].get<uint8_t>() == 1);
-
-				/*if (gameboy.cpu.A != j[test]["final"]["a"].get<uint8_t>())
+				READ_WORD(tests, 4)
+				int ptr = 0x08;
+				tests = 15;
+				for (size_t test = 0; test < tests; test++)
 				{
-					printf("%s - %02X (final) != %02X (emulated)\n", j[test]["name"].get<std::string>().c_str(), gameboy.cpu.A, j[test]["final"]["a"].get<uint8_t>());
-				}*/
+					ptr += 4; // goto state
 
-				for (size_t i = 0; i < j[test]["final"]["ram"].size(); i++)
-				{
-					if (gameboy.mmu.memory[j[test]["final"]["ram"][i][0].get<uint16_t>()] != j[test]["final"]["ram"][i][1].get<uint8_t>())
+					struct State initial;
+					struct State fin;
+
+					initial = {{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}};
+					gba.cpu = Limeboy::AGB::ARM7TDMI();
+
 					{
-						printf("(%s) $%04X: %02X != %02X\n", j[test]["name"].get<std::string>().c_str(),
-															 j[test]["final"]["ram"][i][0].get<uint16_t>(),
-															 gameboy.mmu.memory[j[test]["final"]["ram"][i][0].get<uint16_t>()],
-															 j[test]["final"]["ram"][i][1].get<uint8_t>());
+						uint32_t ptr_start = ptr;
+						uint32_t full_size;
+						uint32_t values[40];
+						READ_WORD(full_size, ptr);
+						ptr += 8;
+						for (int i = 0; i < 40; i++) { READ_WORD(values[i], ptr); ptr += 4; }
+						for (int i = 0; i < 16; i++) { gba.cpu.R[i] = initial.R[i] = values[i]; }
+						gba.cpu.R8_fiq = initial.R_fiq[0] = values[16];
+						gba.cpu.R9_fiq = initial.R_fiq[1] = values[17];
+						gba.cpu.R10_fiq = initial.R_fiq[2] = values[18];
+						gba.cpu.R11_fiq = initial.R_fiq[3] = values[19];
+						gba.cpu.R12_fiq = initial.R_fiq[4] = values[20];
+						gba.cpu.R13_fiq = initial.R_fiq[5] = values[21];
+						gba.cpu.R14_fiq = initial.R_fiq[6] = values[22];
+						gba.cpu.R13_svc = initial.R_svc[0] = values[23]; gba.cpu.R14_svc = initial.R_svc[1] = values[24];
+						gba.cpu.R13_abt = initial.R_abt[0] = values[25]; gba.cpu.R14_abt = initial.R_abt[1] = values[26];
+						gba.cpu.R13_irq = initial.R_irq[0] = values[27]; gba.cpu.R14_irq = initial.R_irq[1] = values[28];
+						gba.cpu.R13_und = initial.R_und[0] = values[29]; gba.cpu.R14_und = initial.R_und[1] = values[30];
+						gba.cpu.CPSR = initial.CPSR = values[31];
+						gba.cpu.SPSR_fiq = initial.SPSR[0] = values[32];
+						gba.cpu.SPSR_svc = initial.SPSR[1] = values[33];
+						gba.cpu.SPSR_abt = initial.SPSR[2] = values[34];
+						gba.cpu.SPSR_irq = initial.SPSR[3] = values[35];
+						gba.cpu.SPSR_und = initial.SPSR[4] = values[36];
+						initial.pipeline[0] = values[37];
+						initial.pipeline[1] = values[38];
+						initial.access = values[39];
+
+						ptr = ptr_start + full_size;
+					}
+
+					fin = {{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}};
+					{
+						uint32_t ptr_start = ptr;
+						uint32_t full_size;
+						uint32_t values[40];
+						READ_WORD(full_size, ptr);
+						ptr += 8;
+						for (int i = 0; i < 40; i++) { READ_WORD(values[i], ptr); ptr += 4; }
+						for (int i = 0; i < 16; i++) { fin.R[i] = values[i]; }
+						for (int i = 0; i < 7; i++) { fin.R_fiq[i] = values[i+16]; }
+						for (int i = 0; i < 2; i++) { fin.R_svc[i] = values[i+23]; }
+						for (int i = 0; i < 2; i++) { fin.R_abt[i] = values[i+25]; }
+						for (int i = 0; i < 2; i++) { fin.R_irq[i] = values[i+27]; }
+						for (int i = 0; i < 2; i++) { fin.R_und[i] = values[i+29]; }
+						fin.CPSR = values[31];
+						fin.SPSR[0] = values[32];
+						fin.SPSR[1] = values[33];
+						fin.SPSR[2] = values[34];
+						fin.SPSR[3] = values[35];
+						fin.SPSR[4] = values[36];
+						fin.pipeline[0] = values[37];
+						fin.pipeline[1] = values[38];
+						fin.access = values[39];
+
+						ptr = ptr_start + full_size;
+					}
+
+					// Read transactions
+					{
+						uint32_t ptr_start = ptr;
+						uint32_t full_size, mn, num_transactions;
+						uint32_t values[6];
+						READ_WORD(full_size, ptr); ptr += 4;
+						READ_WORD(mn, ptr); ptr += 4;
+						READ_WORD(num_transactions, ptr); ptr += 4;
+
+						gba.cpu.transactions.clear();
+						for (uint32_t i = 0; i < num_transactions; i++)
+						{
+							for (int i = 0; i < 6; i++) { READ_WORD(values[i], ptr); ptr += 4; }
+							Limeboy::AGB::ARM7TDMI::Transaction t =
+							{
+								.kind = values[0],
+								.size = values[1],
+								.addr = values[2],
+								.data = values[3],
+								.cycle = values[4],
+								.access = values[5]
+							};
+							gba.cpu.transactions.push_back(t);
+						}
+
+						ptr = ptr_start + full_size;
+					}
+
+					// Read opcode
+					{
+						uint32_t ptr_start = ptr;
+						uint32_t full_size, opcode, base_addr;
+						READ_WORD(full_size, ptr); ptr += 8;
+						READ_WORD(opcode, ptr); ptr += 4;
+						READ_WORD(base_addr, ptr);
+
+						// printf("$%08X = %08X\n", base_addr, opcode);
+						gba.cpu.R[15] = base_addr;
+						for (size_t i = 0; i < gba.cpu.transactions.size(); i++)
+						{
+							gba.cpu.transactions[i].base_addr = base_addr;
+							gba.cpu.transactions[i].opcode = opcode;
+						}
+
+						ptr = ptr_start + full_size;
+					}
+
+					for (int i = 0; i < 3; i++) gba.step();
+
+					bool failed = false;
+					bool print = tests <= 50;
+					#define PrintTestFailed if (!failed) { printf("(#%2lld) ", test+1); failed = true; } else { printf("      "); }
+					#define CheckTestFailed(GBA, SST) if (gba.cpu.GBA == fin.SST) matched.SST++; else if (print) { PrintTestFailed printf("%s: %08X ==> %08X != %08X\n", #GBA , initial.SST, gba.cpu.GBA, fin.SST); }
+					for (int i = 0; i < 16; i++) { if (gba.cpu.R[i] == fin.R[i]) matched.R[i]++; else if (print) { PrintTestFailed printf("R%d: %08X ==> %08X != %08X\n", i, initial.R[i], gba.cpu.R[i], fin.R[i]); } }
+					CheckTestFailed(R8_fiq, R_fiq[0])
+					CheckTestFailed(R9_fiq, R_fiq[1])
+					CheckTestFailed(R10_fiq, R_fiq[2])
+					CheckTestFailed(R11_fiq, R_fiq[3])
+					CheckTestFailed(R12_fiq, R_fiq[4])
+					CheckTestFailed(R13_fiq, R_fiq[5])
+					CheckTestFailed(R14_fiq, R_fiq[6])
+					CheckTestFailed(R13_svc, R_svc[0])
+					CheckTestFailed(R14_svc, R_svc[1])
+					CheckTestFailed(R13_abt, R_abt[0])
+					CheckTestFailed(R14_abt, R_abt[1])
+					CheckTestFailed(R13_irq, R_irq[0])
+					CheckTestFailed(R14_irq, R_irq[1])
+					CheckTestFailed(R13_und, R_und[0])
+					CheckTestFailed(R14_und, R_und[1])
+					CheckTestFailed(CPSR, CPSR)
+					CheckTestFailed(SPSR_fiq, SPSR[0])
+					CheckTestFailed(SPSR_svc, SPSR[1])
+					CheckTestFailed(SPSR_abt, SPSR[2])
+					CheckTestFailed(SPSR_irq, SPSR[3])
+					CheckTestFailed(SPSR_und, SPSR[4])
+					if (failed) { printf("\n"); }
+					#undef PrintTestFailed
+					#undef CheckTestFailed
+				}
+
+				#undef READ_WORD
+				fStream.close();
+
+				if (tests > 50)
+				{
+					bool new_line = false;
+					bool show_total = false;
+
+					for (int i = 0; i < 16; i++) { if (matched.R[i] != tests) {new_line = true; show_total = true; printf("R%d=%u ", i, matched.R[i]);} }
+					if (new_line) { printf("\n"); new_line = false; }
+
+					for (int i = 0; i < 7; i++) { if (matched.R_fiq[i] != tests) {new_line = true; show_total = true; printf("R%d(fiq)=%u ", i, matched.R_fiq[i]);} }
+					if (new_line) { printf("\n"); new_line = false; }
+
+					for (int i = 0; i < 2; i++) { if (matched.R_svc[i] != tests) {new_line = true; show_total = true; printf("R%d(svc)=%u ", i, matched.R_svc[i]);} }
+					if (new_line) { printf("\n"); new_line = false; }
+
+					for (int i = 0; i < 2; i++) { if (matched.R_abt[i] != tests) {new_line = true; show_total = true; printf("R%d(abt)=%u ", i, matched.R_abt[i]);} }
+					if (new_line) { printf("\n"); new_line = false; }
+
+					for (int i = 0; i < 2; i++) { if (matched.R_irq[i] != tests) {new_line = true; show_total = true; printf("R%d(irq)=%u ", i, matched.R_irq[i]);} }
+					if (new_line) { printf("\n"); new_line = false; }
+
+					for (int i = 0; i < 2; i++) { if (matched.R_und[i] != tests) {new_line = true; show_total = true; printf("R%d(und)=%u ", i, matched.R_und[i]);} }
+					if (new_line) { printf("\n"); new_line = false; }
+
+					if (matched.CPSR != tests) printf("CPSR=%u\n", matched.CPSR);
+
+					for (int i = 0; i < 5; i++) { if (matched.SPSR[i] != tests) {new_line = true; show_total = true; printf("SPSR%d=%u ", i, matched.SPSR[i]);} }
+					if (new_line) { printf("\n"); new_line = false; }
+
+					if (show_total) { printf("Total: %lld\n", tests); show_total = false; }
+				}
+			}
+		}
+
+	#else // DMG/CGB_MODE
+
+		static void Run_Test(Limeboy::DMG &gameboy)
+		{
+			int file = 0;
+
+			for (const auto & json_path : std::filesystem::directory_iterator("D:/EmuDev/Limeboy/json/"))
+			{
+				std::ifstream jStream(json_path.path());
+				json j = json::parse(jStream);
+
+				int pc = 0, sp = 0, a = 0, b = 0, c = 0, d = 0, e = 0, h = 0, l = 0, f = 0, ime = 0;
+
+				for (size_t test = 0; test < j.size(); test++)
+				{
+					gameboy.cpu.PC = j[test]["initial"]["pc"].get<uint16_t>();
+					gameboy.cpu.SP = j[test]["initial"]["sp"].get<uint16_t>();
+					gameboy.cpu.A = j[test]["initial"]["a"].get<uint8_t>();
+					gameboy.cpu.B = j[test]["initial"]["b"].get<uint8_t>();
+					gameboy.cpu.C = j[test]["initial"]["c"].get<uint8_t>();
+					gameboy.cpu.D = j[test]["initial"]["d"].get<uint8_t>();
+					gameboy.cpu.E = j[test]["initial"]["e"].get<uint8_t>();
+					gameboy.cpu.fZ = (j[test]["initial"]["f"].get<uint8_t>() & 0x80) != 0;
+					gameboy.cpu.fN = (j[test]["initial"]["f"].get<uint8_t>() & 0x40) != 0;
+					gameboy.cpu.fH = (j[test]["initial"]["f"].get<uint8_t>() & 0x20) != 0;
+					gameboy.cpu.fC = (j[test]["initial"]["f"].get<uint8_t>() & 0x10) != 0;
+					gameboy.cpu.H = j[test]["initial"]["h"].get<uint8_t>();
+					gameboy.cpu.L = j[test]["initial"]["l"].get<uint8_t>();
+					gameboy.cpu.fIME = (j[test]["initial"].contains("ie") && j[test]["initial"]["ie"].get<uint8_t>() == 1)
+									|| (j[test]["initial"].contains("ei") && j[test]["initial"]["ei"].get<uint8_t>() == 1)
+									|| j[test]["initial"]["ime"].get<uint8_t>() == 1;
+
+					memset(gameboy.mmu.memory, 0, sizeof(gameboy.mmu.memory));
+					for (size_t i = 0; i < j[test]["initial"]["ram"].size(); i++)
+					{
+						gameboy.mmu.memory[j[test]["initial"]["ram"][i][0].get<uint16_t>()] = j[test]["initial"]["ram"][i][1].get<uint8_t>();
+					}
+
+					do
+					{
+						gameboy.step();
+						gameboy.cpu.fHALT = false;
+					} while (gameboy.cpu.ops.size() != 0 || gameboy.cpu.PC != j[test]["final"]["pc"].get<uint16_t>());
+
+					pc += gameboy.cpu.PC == j[test]["final"]["pc"].get<uint16_t>();
+					sp += gameboy.cpu.SP == j[test]["final"]["sp"].get<uint16_t>();
+					a += gameboy.cpu.A == j[test]["final"]["a"].get<uint8_t>();
+					b += gameboy.cpu.B == j[test]["final"]["b"].get<uint8_t>();
+					c += gameboy.cpu.C == j[test]["final"]["c"].get<uint8_t>();
+					d += gameboy.cpu.D == j[test]["final"]["d"].get<uint8_t>();
+					e += gameboy.cpu.E == j[test]["final"]["e"].get<uint8_t>();
+					h += gameboy.cpu.H == j[test]["final"]["h"].get<uint8_t>();
+					l += gameboy.cpu.L == j[test]["final"]["l"].get<uint8_t>();
+					uint8_t flag = (gameboy.cpu.fZ << 7) | (gameboy.cpu.fN << 6) | (gameboy.cpu.fH << 5) | (gameboy.cpu.fC << 4);
+					f += flag == j[test]["final"]["f"].get<uint8_t>();
+					ime += gameboy.cpu.fIME == ((j[test]["final"].contains("ie") && j[test]["final"]["ie"].get<uint8_t>() == 1)
+											 || (j[test]["final"].contains("ei") && j[test]["final"]["ei"].get<uint8_t>() == 1)
+											 || j[test]["final"]["ime"].get<uint8_t>() == 1);
+
+					/*if (gameboy.cpu.A != j[test]["final"]["a"].get<uint8_t>())
+					{
+						printf("%s - %02X (final) != %02X (emulated)\n", j[test]["name"].get<std::string>().c_str(), gameboy.cpu.A, j[test]["final"]["a"].get<uint8_t>());
+					}*/
+
+					for (size_t i = 0; i < j[test]["final"]["ram"].size(); i++)
+					{
+						if (gameboy.mmu.memory[j[test]["final"]["ram"][i][0].get<uint16_t>()] != j[test]["final"]["ram"][i][1].get<uint8_t>())
+						{
+							printf("(%s) $%04X: %02X != %02X\n", j[test]["name"].get<std::string>().c_str(),
+																 j[test]["final"]["ram"][i][0].get<uint16_t>(),
+																 gameboy.mmu.memory[j[test]["final"]["ram"][i][0].get<uint16_t>()],
+																 j[test]["final"]["ram"][i][1].get<uint8_t>());
+						}
 					}
 				}
 
-				test++;
-			}
+				if (pc != 1000 || sp != 1000 || a != 1000 || b != 1000 || c != 1000 || d != 1000 || e != 1000 || h != 1000 || l != 1000 || f != 1000 || ime == 1000)
+				{
+					printf("(%s)", j[0]["name"].get<std::string>().c_str());
+					if (pc != 1000) printf(" PC=%4d", pc);
+					if (sp != 1000) printf(" SP=%4d", sp);
+					if (a != 1000) printf(" A=%4d", a);
+					if (b != 1000) printf(" B=%4d", b);
+					if (c != 1000) printf(" C=%4d", c);
+					if (d != 1000) printf(" D=%4d", d);
+					if (e != 1000) printf(" E=%4d", e);
+					if (h != 1000) printf(" H=%4d", h);
+					if (l != 1000) printf(" L=%4d", l);
+					if (f != 1000) printf(" F=%4d", f);
+					if (ime == 1000) printf(" IME=%4d", ime);
+					printf("\n");
+				}
+				/*else
+				{
+					printf("%s\n", j[0]["name"].get<std::string>().c_str());
+				}*/
 
-			if (pc != 1000 || sp != 1000 || a != 1000 || b != 1000 || c != 1000 || d != 1000 || e != 1000 || h != 1000 || l != 1000 || f != 1000 || ime == 1000)
-			{
-				printf("(%s)", j[0]["name"].get<std::string>().c_str());
-				if (pc != 1000) printf(" PC=%4d", pc);
-				if (sp != 1000) printf(" SP=%4d", sp);
-				if (a != 1000) printf(" A=%4d", a);
-				if (b != 1000) printf(" B=%4d", b);
-				if (c != 1000) printf(" C=%4d", c);
-				if (d != 1000) printf(" D=%4d", d);
-				if (e != 1000) printf(" E=%4d", e);
-				if (h != 1000) printf(" H=%4d", h);
-				if (l != 1000) printf(" L=%4d", l);
-				if (f != 1000) printf(" F=%4d", f);
-				if (ime == 1000) printf(" IME=%4d", ime);
-				printf("\n");
+				file++;
 			}
-			/*else
-			{
-				printf("%s\n", j[0]["name"].get<std::string>().c_str());
-			}*/
-
-			file++;
 		}
-	}
+
+	#endif
 #endif
 // *********************************************
+
+static SDL_AudioDeviceID audio_device;
 
 int main(int argc, char** argv)
 {
@@ -239,6 +470,8 @@ int main(int argc, char** argv)
 
 		if (access(argv[2], F_OK) == 0)
 			gba.load_file(0x00000000, argv[2]);
+		else
+			gba.cpu.regSet(Limeboy::AGB::ARM7TDMI::PC, 0x08000000);
 
 	#else // DMG/CGB_MODE
 
@@ -254,6 +487,16 @@ int main(int argc, char** argv)
 			else
 				gameboy.reset();
 		#endif
+
+		// Init audio driver
+		SDL_InitSubSystem(SDL_INIT_AUDIO);
+		SDL_AudioSpec audio_spec = {0};
+		audio_spec.freq = 44100; // sampling rate
+		audio_spec.format = AUDIO_S16SYS; // sample format
+		audio_spec.channels = 1; // number of channels
+		audio_spec.samples = 4096; // buffer size
+		audio_spec.callback = NULL;
+		audio_device = SDL_OpenAudioDevice(NULL, 0, &audio_spec, NULL, 0);
 
 	#endif
 
@@ -273,7 +516,10 @@ int main(int argc, char** argv)
 		SDL screen;
 	#endif
 	bool has_quit = false;
-	bool throttled = false;
+	#ifdef AGB_MODE
+	#else // DMG/CGB_MODE
+		bool throttled = false;
+	#endif
 
 	while (!has_quit)
 	{
@@ -366,6 +612,11 @@ int main(int argc, char** argv)
 			ImGui::SetNextWindowPos(ImVec2(152,12), ImGuiCond_FirstUseEver);
 			ImGui::Begin("Information", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
 				#ifdef AGB_MODE
+					#ifndef USE_SINGLE_STEP_TESTS
+					ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(240, 160));
+					ImGui::Separator();
+					#endif
+
 					static MemoryEditor mem_editor;
 					mem_editor.DrawWindow("Memory Editor (BIOS)", gba.bus.BIOS, 0x4000);
 					mem_editor.DrawWindow("Memory Editor (Flash ROM)", gba.bus.FlashROM, 0x2000000);
@@ -379,12 +630,11 @@ int main(int argc, char** argv)
 					ImGui::Text("R12:  %08X   SP:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R12), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R13));
 					ImGui::Text("LR:   %08X   PC:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R14), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R15));
 					ImGui::Text("CPSR: %08X", gba.cpu.CPSR);
-					ImGui::Text("Imm4: %02X%02X%02X%02X", gba.bus.read8(gba.cpu.R[15]), gba.bus.read8(gba.cpu.R[15]+1), gba.bus.read8(gba.cpu.R[15]+2), gba.bus.read8(gba.cpu.R[15]+3));
 
 					ImGui::Separator();
 				#else // DMG/CGB_MODE
 					#ifndef USE_SINGLE_STEP_TESTS
-					ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(240, 160));
+					ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(160, 144));
 					ImGui::Separator();
 					#endif
 
@@ -402,7 +652,14 @@ int main(int argc, char** argv)
 				#endif
 
 				#ifdef USE_SINGLE_STEP_TESTS
-					if (ImGui::Button("Test")) { Run_Test(gameboy); }
+					if (ImGui::Button("Test"))
+					{
+						#ifdef AGB_MODE
+							Run_Test(gba);
+						#else // DMG/CGB_MODE
+							Run_Test(gameboy);
+						#endif
+					}
 					ImGui::SameLine();
 				#else
 				ImGui::Checkbox("Running", &active);
