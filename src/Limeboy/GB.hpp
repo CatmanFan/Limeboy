@@ -41,7 +41,7 @@ namespace Limeboy
 			static inline bool fSTOP = false;
 			static inline bool fHANG = false;
 
-			void raise_irq(uint8_t value)
+			void request_int(uint8_t value)
 			{
 				// fIME = true;
 				DMG::mmu.memory[0xFF0F] |= value;
@@ -54,10 +54,17 @@ namespace Limeboy
 
 		static inline struct PPU
 		{
-			size_t dot;
+			struct
+			{
+				size_t stalled;
+				int current;
+				int max;
+			} LX;
 			int render_dot;
 			bool y_condition;
 			bool stat_line;
+
+			// TO-DO: FIFO?
 
 			// for VRAM viewer?
 			uint32_t bg[256*256];
@@ -72,12 +79,21 @@ namespace Limeboy
 			} palette;
 
 			void step();
-			uint8_t get_bg_window_pixel(size_t dot, size_t scanline, bool isWindow);
+			uint8_t get_bg_window_pixel(size_t dot, size_t scanline, uint8_t bit);
 			// void render_planes();
 			void set_stat_line();
+			void set_mode(size_t mode);
+			void add_penalty(size_t num);
 
 			PPU()
 			{
+				// Greyscale (used by dmg-acid2)
+				palette.bg[0] = 0xFFFFFFFF;
+				palette.obj1[0] = palette.obj0[0] = palette.bg[1] = 0xAAAAAAFF;
+				palette.obj1[1] = palette.obj0[1] = palette.bg[2] = 0x555555FF;
+				palette.obj1[2] = palette.obj0[2] = palette.bg[3] = 0x000000FF;
+
+				// GBC palette 1
 				// palette.bg[0] = 0xFFFFFFFF;
 				// palette.bg[1] = 0x8B8CDEFF;
 				// palette.bg[2] = 0x53528CFF;
@@ -91,18 +107,19 @@ namespace Limeboy
 				// palette.obj1[1] = 0x943A3AFF;
 				// palette.obj1[2] = 0x000000FF;
 
-				palette.bg[0] = 0xFFFFFFFF;
-				palette.bg[1] = 0x7BFF30FF;
-				palette.bg[2] = 0x0163C6FF;
-				palette.bg[3] = 0x000000FF;
+				// GBC palette 2 (used by dmg-acid2)
+				// palette.bg[0] = 0xFFFFFFFF;
+				// palette.bg[1] = 0x7BFF30FF;
+				// palette.bg[2] = 0x0163C6FF;
+				// palette.bg[3] = 0x000000FF;
 
-				palette.obj0[0] = 0xFF8584FF;
-				palette.obj0[1] = 0x943A3AFF;
-				palette.obj0[2] = 0x000000FF;
+				// palette.obj0[0] = 0xFF8584FF;
+				// palette.obj0[1] = 0x943A3AFF;
+				// palette.obj0[2] = 0x000000FF;
 
-				palette.obj1[0] = 0xFF8584FF;
-				palette.obj1[1] = 0x943A3AFF;
-				palette.obj1[2] = 0x000000FF;
+				// palette.obj1[0] = 0xFF8584FF;
+				// palette.obj1[1] = 0x943A3AFF;
+				// palette.obj1[2] = 0x000000FF;
 			}
 		} ppu;
 
@@ -154,9 +171,8 @@ namespace Limeboy
 		DMG() {}
 		~DMG() {}
 
-		static inline int cpu_cycles = 0;
-		static inline int timer_cycles = 0;
-		static inline int timer_div_cycles = 0;
+		static inline uint16_t timer_cycles = 0;
+		static inline uint8_t timer_div_cycles = 0;
 		static inline bool must_log = false;
 
 		/// Simulates the reset routine of the CPU and clears other relevant parts.
@@ -172,7 +188,9 @@ namespace Limeboy
 			}
 			else
 			{
-				// assume DMG boot ROM type
+				// Simulate hand-off to cartridge ROM
+				// assume DMG (not DMG0) boot ROM
+
 				cpu.A = 0x01;
 				cpu.B = 0x00;
 				cpu.C = 0x13;
@@ -187,11 +205,76 @@ namespace Limeboy
 				cpu.fN = false;
 				cpu.fH = true;
 				cpu.fC = true;
+				if (mmu.rom.is_open())
+				{
+					char checksum;
+					mmu.rom.seekg(0x14D, std::ios::beg);
+					mmu.rom.get(checksum);
+					if (checksum == 0x00) cpu.fH = cpu.fC = false;
+				}
 
 				cpu.fIME = false;
 				cpu.fHALT = false;
 				cpu.fSTOP = false;
 				cpu.fHANG = false;
+
+				// Hardware registers
+				mmu.memory[0xFF00] = 0xCF;
+				mmu.memory[0xFF01] = 0x00;
+				mmu.memory[0xFF02] = 0x7E;
+				mmu.memory[0xFF04] = 0xAB;
+				mmu.memory[0xFF05] = 0x00;
+				mmu.memory[0xFF06] = 0x00;
+				mmu.memory[0xFF07] = 0xF8;
+				mmu.memory[0xFF0F] = 0xE1;
+				mmu.memory[0xFF10] = 0x80;
+				mmu.memory[0xFF11] = 0xBF;
+				mmu.memory[0xFF12] = 0xF3;
+				mmu.memory[0xFF13] = 0xFF;
+				mmu.memory[0xFF14] = 0xBF;
+				mmu.memory[0xFF16] = 0x3F;
+				mmu.memory[0xFF17] = 0x00;
+				mmu.memory[0xFF18] = 0xFF;
+				mmu.memory[0xFF19] = 0xBF;
+				mmu.memory[0xFF1A] = 0x7F;
+				mmu.memory[0xFF1B] = 0xFF;
+				mmu.memory[0xFF1C] = 0x9F;
+				mmu.memory[0xFF1D] = 0xFF;
+				mmu.memory[0xFF1E] = 0xBF;
+				mmu.memory[0xFF20] = 0xFF;
+				mmu.memory[0xFF21] = 0x00;
+				mmu.memory[0xFF22] = 0x00;
+				mmu.memory[0xFF23] = 0xBF;
+				mmu.memory[0xFF24] = 0x77;
+				mmu.memory[0xFF25] = 0xF3;
+				mmu.memory[0xFF26] = 0xF1;
+				mmu.memory[0xFF40] = 0x91;
+				mmu.memory[0xFF41] = 0x85;
+				mmu.memory[0xFF42] = 0x00;
+				mmu.memory[0xFF43] = 0x00;
+				mmu.memory[0xFF44] = 0x00;
+				mmu.memory[0xFF45] = 0x00;
+				mmu.memory[0xFF46] = 0xFF;
+				mmu.memory[0xFF47] = 0xFC;
+				mmu.memory[0xFF4A] = 0x00;
+				mmu.memory[0xFF4B] = 0x00;
+
+				// Hardware registers (CGB/AGB)
+				// mmu.memory[0xFF4C] = ??;
+				mmu.memory[0xFF4D] = 0x7E;
+				mmu.memory[0xFF4F] = 0xFE;
+				mmu.memory[0xFF51] = 0xFF;
+				mmu.memory[0xFF52] = 0xFF;
+				mmu.memory[0xFF53] = 0xFF;
+				mmu.memory[0xFF54] = 0xFF;
+				mmu.memory[0xFF55] = 0xFF;
+				mmu.memory[0xFF56] = 0x3E;
+				// mmu.memory[0xFF68] = ??;
+				// mmu.memory[0xFF69] = ??;
+				// mmu.memory[0xFF6A] = ??;
+				// mmu.memory[0xFF6B] = ??;
+				mmu.memory[0xFF70] = 0xF8;
+				mmu.memory[0xFFFF] = 0x00;
 			}
 
 			timer_cycles = 0;
@@ -205,22 +288,23 @@ namespace Limeboy
 			#define TMA mmu.memory[0xFF06]
 			#define TAC mmu.memory[0xFF07]
 
-			if (timer_div_cycles > 0) { timer_div_cycles--; }
-			if (timer_div_cycles <= 0)
+			// DIV is incremented every 256 T-cycles
+			if (timer_div_cycles == 0xFF)
 			{
-				timer_div_cycles += 256;
+				timer_div_cycles = 0;
 				if (!cpu.fSTOP) DIV++;
 			}
+			else
+				timer_div_cycles++;
 
-			if (timer_cycles > 0) { timer_cycles--; }
-			if (timer_cycles <= 0)
+			if (timer_cycles == 0)
 			{
 				switch (TAC & 0b11)
 				{
-					case 0: timer_cycles += 1024; break;
-					case 1: timer_cycles += 16; break;
-					case 2: timer_cycles += 64; break;
-					case 3: timer_cycles += 256; break;
+					case 0: timer_cycles = 1024; break;
+					case 1: timer_cycles = 16; break;
+					case 2: timer_cycles = 64; break;
+					case 3: timer_cycles = 256; break;
 				}
 
 				if (TAC & 0b100)
@@ -229,12 +313,14 @@ namespace Limeboy
 					{
 						// Set to TMA value and poll Timer interrupt
 						TIMA = TMA;
-						cpu.raise_irq(0b00100);
+						cpu.request_int(0b00100);
 					}
 					else
 						TIMA++;
 				}
 			}
+			else
+				timer_cycles--;
 
 			#undef TAC
 			#undef TMA
@@ -253,6 +339,7 @@ namespace Limeboy
 
 		void step()
 		{
+			cpu.handle_interrupts();
 			cpu.step();
 			ppu.step();
 			update_timer();
@@ -270,7 +357,7 @@ namespace Limeboy
 		{
 			do {
 				step();
-			} while (DMG::mmu.memory[0xFF44] != 0 /* LY */ || ppu.dot != 0);
+			} while (DMG::mmu.memory[0xFF44] != 0 /* LY */ || ppu.LX.current != 0);
 		}
 
 		void load_file(uint16_t addr, const std::string &path, bool is_bootrom)
@@ -304,9 +391,9 @@ namespace Limeboy
 					switch (mmu.memory[0x0147])
 					{
 						default: printf("Loaded ROM"); break;
-						case 0x00: mmu.mbc1.rom_bank_num = 1; printf("Loaded unmapped ROM"); break;
-						case 0x08: mmu.mbc1.rom_bank_num = 1; printf("Loaded unmapped ROM+RAM"); break;
-						case 0x09: mmu.mbc1.rom_bank_num = 1; printf("Loaded unmapped ROM+RAM+Battery"); break;
+						case 0x00: printf("Loaded unmapped ROM"); break;
+						case 0x08: printf("Loaded unmapped ROM+RAM"); break;
+						case 0x09: printf("Loaded unmapped ROM+RAM+Battery"); break;
 						case 0x01: printf("Loaded MBC1 ROM"); break;
 						case 0x02: printf("Loaded MBC1 ROM+RAM"); break;
 						case 0x03: printf("Loaded MBC1 ROM+RAM+Battery"); break;

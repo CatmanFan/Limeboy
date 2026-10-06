@@ -13,17 +13,15 @@
 #define WY			DMG::mmu.memory[0xFF4A]
 #define WX			DMG::mmu.memory[0xFF4B]
 
-#define SET_MODE(V)	{ STAT &= ~0b11; STAT |= V; set_stat_line(); }
-
 using namespace Limeboy;
 
-uint8_t Limeboy::DMG::PPU::get_bg_window_pixel(size_t dot, size_t scanline, bool isWindow)
+uint8_t Limeboy::DMG::PPU::get_bg_window_pixel(size_t dot, size_t scanline, uint8_t bit)
 {
 	const uint8_t tmX = dot / 8;
 	const uint8_t tmY = scanline / 8;
 
 	// Get tile number index from tilemap
-	const uint8_t tileNum = DMG::mmu.memory[((LCDC & (isWindow ? 0x40 : 0x08)) ? 0x9C00 : 0x9800) + tmY*32 + tmX];
+	const uint8_t tileNum = DMG::mmu.memory[((LCDC & bit) ? 0x9C00 : 0x9800) + tmY*32 + tmX];
 	const uint16_t tileData_Addr = !(LCDC & 0x10) && tileNum < 128 ? 0x9000 : 0x8000;
 	const uint16_t tileAddr = tileData_Addr + tileNum*16;
 
@@ -47,14 +45,33 @@ void Limeboy::DMG::PPU::set_stat_line()
 
 	if (old_stat_line != stat_line && old_stat_line == false)
 	{
-		DMG::cpu.raise_irq(2);
+		DMG::cpu.request_int(2);
 	}
+}
+
+void Limeboy::DMG::PPU::set_mode(size_t mode)
+{
+	STAT &= ~3;
+	STAT |= mode;
+	set_stat_line();
+}
+
+void Limeboy::DMG::PPU::add_penalty(size_t num)
+{
+	LX.stalled += num;
+	LX.max -= num;
 }
 
 void Limeboy::DMG::PPU::step()
 {
+	if (LX.stalled != 0)
+	{
+		LX.stalled--;
+		return;
+	}
+
 	// Report STAT[2] (LYC==LY bit) every 4 dots (or M-cycle)
-	if (dot % 4 == 0)
+	if (LX.current % 4 == 0)
 	{
 		if (LYC == LY) {
 			STAT |= 0x04;
@@ -64,20 +81,13 @@ void Limeboy::DMG::PPU::step()
 			STAT &= ~0x04;
 	}
 
-	// Set VBlank behaviour
-	if (LY == 144)
-	{
-		SET_MODE(1)
-		DMG::cpu.raise_irq(1);
-	}
-
 	if (LY < 144)
 	{
-		render_dot = (dot - 80) - (SCX % 8);
-		size_t hsync_dot = 252 + (SCX % 8);
+		if (LX.current < 80 && (STAT & 3) != 2) set_mode(2);
+		if (LX.current >= 252 && (STAT & 3) != 0) set_mode(0);
+		if (LX.current >= 80 && LX.current < 252 && (STAT & 3) != 3) { set_mode(3); add_penalty(SCX % 8); }
 
-		if (dot == 0)			SET_MODE(2)
-		// if (dot == 80)			SET_MODE(3)
+		render_dot = (LX.current - 80) - (SCX % 8);
 		if (render_dot >= 0 && render_dot < 160)
 		{
 			// set macros for X,Y, and declare ints for adjusting coords.
@@ -85,7 +95,15 @@ void Limeboy::DMG::PPU::step()
 			int y = LY;
 			int x_adj, y_adj;
 
-			lcd[y*160+x] = palette.bg[0];
+			// For funsies!: As a debug, draw EBU testcard if LCD is off
+			lcd[y*160+x] = (LCDC & 0x80) ? palette.bg[0] : x >= 140 ? 0x000000FF
+														 : x >= 120 ? 0x0000C0FF
+														 : x >= 100 ? 0xC00000FF
+														 : x >= 80 ? 0xC000C0FF
+														 : x >= 60 ? 0x00C000FF
+														 : x >= 40 ? 0x00C0C0FF
+														 : x >= 20 ? 0xC0C000FF
+														 : 0xFFFFFFFF;
 
 			if (LCDC & 0x80)
 			{
@@ -94,7 +112,7 @@ void Limeboy::DMG::PPU::step()
 				{
 					x_adj = (x + SCX) % 256;
 					y_adj = (y + SCY) % 256;
-					uint8_t color = get_bg_window_pixel(x_adj, y_adj, false);
+					uint8_t color = get_bg_window_pixel(x_adj, y_adj, 1 << 3);
 					switch (color)
 					{
 						case 1: lcd[y*160+x] = palette.bg[1]; break;
@@ -106,9 +124,9 @@ void Limeboy::DMG::PPU::step()
 				// Draw Window layer
 				if ((LCDC & 0x20) && WX >= 0 && WX <= 166 && WY >= 0 && WY <= 143)
 				{
-					x_adj = x + (WX - 7);
-					y_adj = y + WY;
-					uint8_t color = get_bg_window_pixel(x_adj, y_adj, true);
+					x_adj = WX == 7 && WY == 0 ? x : x + (WX - 7);
+					y_adj = WX == 7 && WY == 0 ? y : y + WY;
+					uint8_t color = get_bg_window_pixel(x_adj, y_adj, 1 << 6);
 					switch (color)
 					{
 						// case 0: lcd[y*160+x] = palette.bg[0]; break;
@@ -129,6 +147,7 @@ void Limeboy::DMG::PPU::step()
 						int obj_y = DMG::mmu.memory[0xFE00 + (obj*4)] - 16;
 						uint8_t obj_attr = DMG::mmu.memory[0xFE03 + (obj*4)];
 						uint8_t obj_h = (LCDC & 0b00000100) ? 16 : 8;
+						bool drawn = false;
 
 						// Skip if BG+Window priority
 						if ((obj_attr & 0x80) && lcd[y*160+x] != palette.bg[0])
@@ -139,7 +158,17 @@ void Limeboy::DMG::PPU::step()
 						 && x < 160 && y < 144)
 						{
 							// Get tile number and address using OAM tilemap
-							const uint8_t tileNum = DMG::mmu.memory[0xFE02 + (obj*4)];
+							uint8_t tileNum = DMG::mmu.memory[0xFE02 + (obj*4)];
+							bool is_second_tile = false;
+							if (obj_h == 16)
+							{
+								is_second_tile = y >= obj_y+8;
+								if (obj_attr & 0x40) is_second_tile = !is_second_tile;
+								if (is_second_tile)
+									tileNum |= 0x01;
+								else
+									tileNum &= 0xFE;
+							}
 							const uint16_t tileAddr = 0x8000 + tileNum*16;
 
 							// Get tile pixel coordinates
@@ -154,10 +183,21 @@ void Limeboy::DMG::PPU::step()
 							switch (color)
 							{
 								default: break;
-								case 1: lcd[y*160+x] = (obj_attr & 0x10) ? palette.obj1[0] : palette.obj0[0]; break;
-								case 2: lcd[y*160+x] = (obj_attr & 0x10) ? palette.obj1[1] : palette.obj0[1]; break;
-								case 3: lcd[y*160+x] = (obj_attr & 0x10) ? palette.obj1[2] : palette.obj0[2]; break;
+								case 1: lcd[y*160+x] = (obj_attr & 0x10) ? palette.obj1[0] : palette.obj0[0]; drawn = true; break;
+								case 2: lcd[y*160+x] = (obj_attr & 0x10) ? palette.obj1[1] : palette.obj0[1]; drawn = true; break;
+								case 3: lcd[y*160+x] = (obj_attr & 0x10) ? palette.obj1[2] : palette.obj0[2]; drawn = true; break;
 							}
+
+							if (x == obj_x)
+							{
+								if (DMG::mmu.memory[0xFE01 + (obj*4)] == 0) add_penalty(11);
+								else
+								{
+									add_penalty(6);
+								}
+							}
+
+							if (drawn) break;
 						}
 					}
 				}
@@ -168,17 +208,24 @@ void Limeboy::DMG::PPU::step()
 			if (x >= 160) { x = 0; y = (y+1) % 160; }
 			lcd[y*160+x] = 0x000000FF;*/
 		}
-		if (dot == hsync_dot)	SET_MODE(0)
 	}
 
-	if (dot >= 455)
+	LX.current++;
+	if (LX.current >= LX.max)
 	{
-		dot = 0;
+		LX.current = 0;
+		LX.max = 456;
 		LY = (LY + 1) % 154;
 
 		if (WY == LY)
 			y_condition = true;
+
+		// Set VBlank behaviour
+		if (LY == 144)
+		{
+			DMG::cpu.request_int(1);
+			y_condition = false;
+			set_mode(1);
+		}
 	}
-	else
-		dot++;
 }

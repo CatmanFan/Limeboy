@@ -610,13 +610,8 @@ int main(int argc, char** argv)
 
 			// Create the ImGui interface
 			ImGui::SetNextWindowPos(ImVec2(152,12), ImGuiCond_FirstUseEver);
-			ImGui::Begin("Information", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
+			ImGui::Begin("Core", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
 				#ifdef AGB_MODE
-					#ifndef USE_SINGLE_STEP_TESTS
-					ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(240, 160));
-					ImGui::Separator();
-					#endif
-
 					static MemoryEditor mem_editor;
 					mem_editor.DrawWindow("Memory Editor (BIOS)", gba.bus.BIOS, 0x4000);
 					mem_editor.DrawWindow("Memory Editor (Flash ROM)", gba.bus.FlashROM, 0x2000000);
@@ -633,17 +628,14 @@ int main(int argc, char** argv)
 
 					ImGui::Separator();
 				#else // DMG/CGB_MODE
-					#ifndef USE_SINGLE_STEP_TESTS
-					ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(160, 144));
-					ImGui::Separator();
-					#endif
-
 					ImGui::Text("SP: %04X  PC: %04X", gameboy.cpu.SP, gameboy.cpu.PC);
 					ImGui::Text("A:  %02X    B:  %02X", gameboy.cpu.A, gameboy.cpu.B);
 					ImGui::Text("C:  %02X    D:  %02X", gameboy.cpu.C, gameboy.cpu.D);
 					ImGui::Text("E:  %02X    H:  %02X", gameboy.cpu.E, gameboy.cpu.H);
 					ImGui::Text("L:  %02X    F:  %s%s%s%s", gameboy.cpu.L, gameboy.cpu.fZ ? "Z" : "-", gameboy.cpu.fN ? "N" : "-", gameboy.cpu.fH ? "H" : "-", gameboy.cpu.fC ? "C" : "-");
-					ImGui::Text("IME: %s  HALT: %s", gameboy.cpu.fIME ? "yes" : "no", gameboy.cpu.fHALT ? "yes" : "no");
+					ImGui::Separator();
+					ImGui::Text("IME:  %s  HALT: %s", gameboy.cpu.fIME ? "X" : " ", gameboy.cpu.fHALT ? "X" : " ");
+					ImGui::Text("STOP: %s  HANG: %s", gameboy.cpu.fSTOP ? "X" : " ", gameboy.cpu.fHANG ? "X" : " ");
 
 					// static MemoryEditor mem_editor;
 					// mem_editor.DrawWindow("Memory Editor", gameboy.mmu.memory, 0x10000);
@@ -708,6 +700,17 @@ int main(int argc, char** argv)
 				}
 				#endif
 			ImGui::End();
+
+			#ifndef USE_SINGLE_STEP_TESTS
+				ImGui::SetNextWindowPos(ImVec2(400,12), ImGuiCond_FirstUseEver);
+				ImGui::Begin("PPU", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
+				#ifdef AGB_MODE
+					ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(240, 160));
+				#else // DMG/CGB_MODE
+					ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(160, 144));
+				#endif
+				ImGui::End();
+			#endif
 
 			ImGui::EndFrame();
 			ImGui::Render();

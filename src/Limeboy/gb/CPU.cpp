@@ -125,14 +125,31 @@ void Limeboy::DMG::CPU::decode()
 		case 0x10:
 			{
 				CPU_LOG(DMG::must_log, old_PC, "STOP");
-				// Scenario: Button not held (JOYP), speed switch not requested (KEY1)
-				fSTOP = true;
-				if ((REG_IE & REG_IF) != 0)
+				uint8_t JOYP = DMG::mmu.read8(0xFF00);
+				if ((JOYP & 0x0F) != 0x0F && (JOYP & 0x30) != 0x30)
 				{
-					EXTRAOP { } EXTRAOP_END // This should read the second byte as an opcode but it is ignored
+					// Button is held and selected
+
+					if ((REG_IE & REG_IF) == 0)
+					{
+						// No interrupt pending
+						EXTRAOP { } EXTRAOP_END // This should read the second byte as an opcode but it is ignored
+						fHALT = true;
+					}
+					// else: do nothing
 				}
 				else
 				{
+					// KEY1 speed switch not requested
+					// TO-DO
+
+					if ((REG_IE & REG_IF) == 0)
+					{
+						// No interrupt pending
+						EXTRAOP { } EXTRAOP_END // This should read the second byte as an opcode but it is ignored
+					}
+
+					fSTOP = true;
 					mmu.memory[0xFF04] = 0; // reset DIV
 				}
 				break;
@@ -1463,7 +1480,6 @@ void Limeboy::DMG::CPU::decode()
 
 void Limeboy::DMG::CPU::step()
 {
-	handle_interrupts();
 	ticks++;
 	if (ticks >= 4)
 	{
