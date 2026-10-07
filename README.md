@@ -41,3 +41,4 @@ The following resources were used in the making of this project:
 
 ## To-Do:
 * Add FIFO to GameBoy PPU
+* Fix GB instruction timing and HALT bug

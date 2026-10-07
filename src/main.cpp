@@ -147,13 +147,14 @@
 					fStream.read((char*)&word[0], 4); \
 					VARIABLE = ((unsigned char)word[3] << 24) | ((unsigned char)word[2] << 16) | ((unsigned char)word[1] << 8) | (unsigned char)word[0]; \
 				}
+				#define MAX_FULL_RESULTS 40
 
 				READ_WORD(checksum, 0)
 				if (checksum != 0xD33DBAE0) continue;
 
 				READ_WORD(tests, 4)
 				int ptr = 0x08;
-				tests = 15;
+				tests = MAX_FULL_RESULTS;
 				for (size_t test = 0; test < tests; test++)
 				{
 					ptr += 4; // goto state
@@ -273,7 +274,7 @@
 					for (int i = 0; i < 3; i++) gba.step();
 
 					bool failed = false;
-					bool print = tests <= 50;
+					bool print = tests <= MAX_FULL_RESULTS;
 					#define PrintTestFailed if (!failed) { printf("(#%2lld) ", test+1); failed = true; } else { printf("      "); }
 					#define CheckTestFailed(GBA, SST) if (gba.cpu.GBA == fin.SST) matched.SST++; else if (print) { PrintTestFailed printf("%s: %08X ==> %08X != %08X\n", #GBA , initial.SST, gba.cpu.GBA, fin.SST); }
 					for (int i = 0; i < 16; i++) { if (gba.cpu.R[i] == fin.R[i]) matched.R[i]++; else if (print) { PrintTestFailed printf("R%d: %08X ==> %08X != %08X\n", i, initial.R[i], gba.cpu.R[i], fin.R[i]); } }
@@ -306,7 +307,7 @@
 				#undef READ_WORD
 				fStream.close();
 
-				if (tests > 50)
+				if (tests > MAX_FULL_RESULTS)
 				{
 					bool new_line = false;
 					bool show_total = false;
@@ -517,8 +518,9 @@ int main(int argc, char** argv)
 	#endif
 	bool has_quit = false;
 	#ifdef AGB_MODE
+		bool throttled = true;
 	#else // DMG/CGB_MODE
-		bool throttled = false;
+		bool throttled = true;
 	#endif
 
 	while (!has_quit)
@@ -576,7 +578,6 @@ int main(int argc, char** argv)
 		#ifndef USE_SINGLE_STEP_TESTS
 			#ifdef AGB_MODE
 				static bool active = false;
-				gba.must_log = true;
 			#else // DMG/CGB_MODE
 				static bool active = true;
 				gameboy.must_log = !active;
@@ -616,14 +617,14 @@ int main(int argc, char** argv)
 					mem_editor.DrawWindow("Memory Editor (BIOS)", gba.bus.BIOS, 0x4000);
 					mem_editor.DrawWindow("Memory Editor (Flash ROM)", gba.bus.FlashROM, 0x2000000);
 
-					ImGui::Text("R0:   %08X   R1:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R0), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R1));
-					ImGui::Text("R2:   %08X   R3:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R2), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R3));
-					ImGui::Text("R4:   %08X   R5:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R4), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R5));
-					ImGui::Text("R6:   %08X   R7:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R6), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R7));
-					ImGui::Text("R8:   %08X   R9:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R8), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R9));
-					ImGui::Text("R10:  %08X   R11: %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R10), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R11));
-					ImGui::Text("R12:  %08X   SP:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R12), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R13));
-					ImGui::Text("LR:   %08X   PC:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R14), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R15));
+					ImGui::Text("R0:   %08X   R1:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R0, 0), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R1, 0));
+					ImGui::Text("R2:   %08X   R3:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R2, 0), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R3, 0));
+					ImGui::Text("R4:   %08X   R5:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R4, 0), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R5, 0));
+					ImGui::Text("R6:   %08X   R7:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R6, 0), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R7, 0));
+					ImGui::Text("R8:   %08X   R9:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R8, 0), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R9, 0));
+					ImGui::Text("R10:  %08X   R11: %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R10, 0), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R11, 0));
+					ImGui::Text("R12:  %08X   SP:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R12, 0), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R13, 0));
+					ImGui::Text("LR:   %08X   PC:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R14, 0), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R15, 0));
 					ImGui::Text("CPSR: %08X", gba.cpu.CPSR);
 
 					ImGui::Separator();

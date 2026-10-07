@@ -89,7 +89,7 @@ namespace Limeboy
 				;
 			}
 
-			uint32_t regGet(int index)
+			uint32_t regGet(int index, uint8_t r15_increment)
 			{
 				switch (CPSR & 0b11111)
 				{
@@ -101,7 +101,7 @@ namespace Limeboy
 							default: return R[index];
 							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: return R[13];
 							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: return R[14];
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + ((CPSR & fT) ? 4 : 8);
+							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + r15_increment;
 
 							case A7TDMI_Regs::SPSR:
 								assert(0 && "Illegal operation.");
@@ -113,7 +113,7 @@ namespace Limeboy
 						switch (index)
 						{
 							default: return R[index];
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + ((CPSR & fT) ? 4 : 8);
+							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + r15_increment;
 
 							case A7TDMI_Regs::R8: return R8_fiq;
 							case A7TDMI_Regs::R9: return R9_fiq;
@@ -130,7 +130,7 @@ namespace Limeboy
 						switch (index)
 						{
 							default: return R[index];
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + ((CPSR & fT) ? 4 : 8);
+							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + r15_increment;
 
 							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: return R13_svc;
 							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: return R14_svc;
@@ -142,7 +142,7 @@ namespace Limeboy
 						switch (index)
 						{
 							default: return R[index];
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + ((CPSR & fT) ? 4 : 8);
+							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + r15_increment;
 
 							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: return R13_abt;
 							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: return R14_abt;
@@ -154,7 +154,7 @@ namespace Limeboy
 						switch (index)
 						{
 							default: return R[index];
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + ((CPSR & fT) ? 4 : 8);
+							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + r15_increment;
 
 							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: return R13_irq;
 							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: return R14_irq;
@@ -166,7 +166,7 @@ namespace Limeboy
 						switch (index)
 						{
 							default: return R[index];
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + ((CPSR & fT) ? 4 : 8);
+							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + r15_increment;
 
 							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: return R13_und;
 							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: return R14_und;
@@ -188,7 +188,7 @@ namespace Limeboy
 							default: while (R[index] != value) {R[index] = value;} break;
 							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: while (R[13] != value) {R[13] = value;} break;
 							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: while (R[14] != value) {R[14] = value;} break;
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: while (R[15] != value) {R[15] = value;} break;
+							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value + 4; break;
 
 							case A7TDMI_Regs::SPSR: assert(0 && "Illegal operation."); return;
 						}
@@ -198,7 +198,7 @@ namespace Limeboy
 						switch (index)
 						{
 							default: while (R[index] != value) {R[index] = value;} break;
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: while (R[15] != value) {R[15] = value;} break;
+							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value + 4; break;
 
 							case A7TDMI_Regs::R8: while (R8_fiq != value) {R8_fiq = value;} break;
 							case A7TDMI_Regs::R9: while (R9_fiq != value) {R9_fiq = value;} break;
@@ -215,7 +215,7 @@ namespace Limeboy
 						switch (index)
 						{
 							default: while (R[index] != value) {R[index] = value;} break;
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: while (R[15] != value) {R[15] = value;} break;
+							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value + 4; break;
 
 							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: while (R13_svc != value) {R13_svc = value;} break;
 							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: while (R14_svc != value) {R14_svc = value;} break;
@@ -227,7 +227,7 @@ namespace Limeboy
 						switch (index)
 						{
 							default: while (R[index] != value) {R[index] = value;} break;
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: while (R[15] != value) {R[15] = value;} break;
+							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value + 4; break;
 
 							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: while (R13_abt != value) {R13_abt = value;} break;
 							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: while (R14_abt != value) {R14_abt = value;} break;
@@ -239,7 +239,7 @@ namespace Limeboy
 						switch (index)
 						{
 							default: while (R[index] != value) {R[index] = value;} break;
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: while (R[15] != value) {R[15] = value;} break;
+							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value + 4; break;
 
 							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: while (R13_irq != value) {R13_irq = value;} break;
 							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: while (R14_irq != value) {R14_irq = value;} break;
@@ -251,7 +251,7 @@ namespace Limeboy
 						switch (index)
 						{
 							default: while (R[index] != value) {R[index] = value;} break;
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: while (R[15] != value) {R[15] = value;} break;
+							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value + 4; break;
 
 							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: while (R13_und != value) {R13_und = value;} break;
 							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: while (R14_und != value) {R14_und = value;} break;
@@ -410,6 +410,9 @@ namespace Limeboy
 			void arm_mul_mla(struct Pipeline &instr);
 			void arm_mull_mlal(struct Pipeline &instr);
 			void arm_swp(struct Pipeline &instr);
+			void arm_ldr_str_imm(struct Pipeline &instr);
+			void arm_ldr_str_reg(struct Pipeline &instr);
+			void arm_swi(struct Pipeline &instr);
 
 			void fetch();
 			void decode();
@@ -459,18 +462,13 @@ namespace Limeboy
 			{
 				for (size_t i = 0; i < cpu.transactions.size(); i++)
 				{
-					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].addr) return cpu.transactions[i].data >> 24 & 0xFF;
-					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].addr+1) return cpu.transactions[i].data >> 16 & 0xFF;
-					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].addr+2) return cpu.transactions[i].data >> 8 & 0xFF;
-					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].addr+3) return cpu.transactions[i].data & 0xFF;
-
-					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].base_addr) return cpu.transactions[i].opcode >> 24 & 0xFF;
-					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].base_addr+1) return cpu.transactions[i].opcode >> 16 & 0xFF;
-					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].base_addr+2) return cpu.transactions[i].opcode >> 8 & 0xFF;
-					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].base_addr+3) return cpu.transactions[i].opcode & 0xFF;
+					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].addr) return cpu.transactions[i].data & 0xFF;
+					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].addr+1) return cpu.transactions[i].data >> 8 & 0xFF;
+					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].addr+2) return cpu.transactions[i].data >> 16 & 0xFF;
+					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].addr+3) return cpu.transactions[i].data >> 24 & 0xFF;
 				}
 
-				/*if (addr >= 0x00000000 && addr <= 0x00003FFF) return BIOS[addr-0x00000000];
+				if (addr >= 0x00000000 && addr <= 0x00003FFF) return BIOS[addr-0x00000000];
 				if (addr >= 0x02000000 && addr <= 0x02FFFFFF) return EWRAM[(addr-0x02000000) % 0x40000];
 				if (addr >= 0x03000000 && addr <= 0x03FFFFFF) return IWRAM[(addr-0x03000000) % 0x8000];
 				if (addr >= 0x04000000 && addr <= 0x040003FF) return IO[addr-0x04000000];
@@ -480,33 +478,36 @@ namespace Limeboy
 				if (addr >= 0x07000000 && addr <= 0x07FFFFFF) return OAM[(addr-0x07000000) % 0x400];
 
 				if (addr >= 0x08000000 && addr <= 0x0DFFFFFF) return FlashROM[(addr-0x08000000) % 0x2000000];
-				if (addr >= 0x0E000000 && addr <= 0x0E00FFFF) return SRAM[addr-0x0E000000];*/
+				if (addr >= 0x0E000000 && addr <= 0x0E00FFFF) return SRAM[addr-0x0E000000];
 				return 0;
 			}
 			static uint16_t read16(uint32_t addr)
 			{
 				for (size_t i = 0; i < cpu.transactions.size(); i++)
 				{
-					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].addr) return cpu.transactions[i].data >> 16 & 0xFFFF;
-					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].addr+2) return cpu.transactions[i].data & 0xFFFF;
+					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].addr) return cpu.transactions[i].data & 0xFFFF;
+					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].addr+2) return cpu.transactions[i].data >> 16 & 0xFFFF;
 
-					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].base_addr) return cpu.transactions[i].opcode >> 16 & 0xFFFF;
-					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].base_addr+2) return cpu.transactions[i].opcode & 0xFFFF;
+					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].base_addr) return cpu.transactions[i].opcode & 0xFFFF;
+					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].base_addr+2) return cpu.transactions[i].opcode >> 16 & 0xFFFF;
 				}
 
-				return 0;
-				/*return (read8(addr+1) << 8) | read8(addr);*/
+				return (read8(addr+1) << 8) | read8(addr);
 			}
 			static uint32_t read32(uint32_t addr)
 			{
 				for (size_t i = 0; i < cpu.transactions.size(); i++)
 				{
-					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].addr) return cpu.transactions[i].data;
-					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].base_addr) return cpu.transactions[i].opcode;
+					if (cpu.transactions[i].kind != 2)
+					{
+						if (addr == cpu.transactions[i].addr)
+							return cpu.transactions[i].data;
+						else if (addr == cpu.transactions[i].base_addr)
+							return cpu.transactions[i].opcode;
+					}
 				}
 
-				return 0;
-				/*return (read8(addr+3) << 24) | (read8(addr+2) << 16) | (read8(addr+1) << 8) | read8(addr);*/
+				return (read8(addr+3) << 24) | (read8(addr+2) << 16) | (read8(addr+1) << 8) | read8(addr);
 			}
 
 			static void write8(uint32_t addr, uint8_t value)
@@ -521,7 +522,7 @@ namespace Limeboy
 					if (cpu.transactions[i].written) return;
 				}
 
-				/*if (addr >= 0x00000000 && addr <= 0x00003FFF) BIOS[addr-0x00000000] = value;
+				if (addr >= 0x00000000 && addr <= 0x00003FFF) BIOS[addr-0x00000000] = value;
 				if (addr >= 0x02000000 && addr <= 0x02FFFFFF) EWRAM[(addr-0x02000000) % 0x40000] = value;
 				if (addr >= 0x03000000 && addr <= 0x03FFFFFF) IWRAM[(addr-0x03000000) % 0x8000] = value;
 				if (addr >= 0x04000000 && addr <= 0x040003FF) IO[addr-0x04000000] = value;
@@ -531,7 +532,7 @@ namespace Limeboy
 				if (addr >= 0x07000000 && addr <= 0x07FFFFFF) OAM[(addr-0x07000000) % 0x400] = value;
 
 				if (addr >= 0x08000000 && addr <= 0x0DFFFFFF) FlashROM[(addr-0x08000000) % 0x2000000] = value;
-				if (addr >= 0x0E000000 && addr <= 0x0E00FFFF) SRAM[addr-0x0E000000] = value;*/
+				if (addr >= 0x0E000000 && addr <= 0x0E00FFFF) SRAM[addr-0x0E000000] = value;
 			}
 			static void write16(uint32_t addr, uint16_t value)
 			{
@@ -543,8 +544,8 @@ namespace Limeboy
 					if (cpu.transactions[i].written) return;
 				}
 
-				/*write8(addr, value & 0xFF);
-				write8(addr+1, value >> 8 & 0xFF);*/
+				write8(addr, value & 0xFF);
+				write8(addr+1, value >> 8 & 0xFF);
 			}
 			static void write32(uint32_t addr, uint32_t value)
 			{
@@ -555,31 +556,16 @@ namespace Limeboy
 					if (cpu.transactions[i].written) return;
 				}
 
-				/*write8(addr, value & 0xFF);
+				write8(addr, value & 0xFF);
 				write8(addr+1, value >> 8 & 0xFF);
 				write8(addr+2, value >> 16 & 0xFF);
-				write8(addr+3, value >> 24 & 0xFF);*/
+				write8(addr+3, value >> 24 & 0xFF);
 			}
 		} bus;
 
 		/** Main **/
 		AGB()
 		{
-		}
-
-		static inline bool must_log = false;
-		static void log(const char* fmt, ...)
-		{
-			if (must_log)
-			{
-				// Copy arguments to string and allocate buffer
-				char szBuff[512];
-				va_list args;
-				va_start(args, fmt);
-				vsnprintf(szBuff, sizeof(szBuff), fmt, args);
-				va_end(args);
-				printf("[%08X] %s\n", cpu.regGet(ARM7TDMI::PC), szBuff);
-			}
 		}
 
 		void reset()
@@ -589,8 +575,8 @@ namespace Limeboy
 
 		void step()
 		{
-			// if (cpu.cycles != 0) cpu.cycles--;
-			// if (cpu.cycles == 0)
+			if (cpu.cycles && cpu.cycles--) return;
+
 			cpu.fetch();
 			cpu.decode();
 			cpu.execute();
