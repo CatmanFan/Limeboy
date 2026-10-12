@@ -147,14 +147,18 @@
 					fStream.read((char*)&word[0], 4); \
 					VARIABLE = ((unsigned char)word[3] << 24) | ((unsigned char)word[2] << 16) | ((unsigned char)word[1] << 8) | (unsigned char)word[0]; \
 				}
-				#define MAX_FULL_RESULTS 40
+				#define MAX_FULL_RESULTS 200
+				// #define NUM_RESULTS 200 /* 50000 */
 
 				READ_WORD(checksum, 0)
 				if (checksum != 0xD33DBAE0) continue;
 
 				READ_WORD(tests, 4)
+				#ifdef NUM_RESULTS
+				if (NUM_RESULTS < tests) tests = NUM_RESULTS;
+				#endif
+
 				int ptr = 0x08;
-				tests = MAX_FULL_RESULTS;
 				for (size_t test = 0; test < tests; test++)
 				{
 					ptr += 4; // goto state
@@ -310,32 +314,34 @@
 				if (tests > MAX_FULL_RESULTS)
 				{
 					bool new_line = false;
-					bool show_total = false;
+					bool failed_print = false;
 
-					for (int i = 0; i < 16; i++) { if (matched.R[i] != tests) {new_line = true; show_total = true; printf("R%d=%u ", i, matched.R[i]);} }
+					for (int i = 0; i < 16; i++) { if (matched.R[i] != tests) {failed_print = true; new_line = true; printf("R%d=%u\n", i, matched.R[i]);} }
 					if (new_line) { printf("\n"); new_line = false; }
 
-					for (int i = 0; i < 7; i++) { if (matched.R_fiq[i] != tests) {new_line = true; show_total = true; printf("R%d(fiq)=%u ", i, matched.R_fiq[i]);} }
+					for (int i = 0; i < 7; i++) { if (matched.R_fiq[i] != tests) {failed_print = true; new_line = true; printf("R%d(fiq)=%u\n", i, matched.R_fiq[i]);} }
 					if (new_line) { printf("\n"); new_line = false; }
 
-					for (int i = 0; i < 2; i++) { if (matched.R_svc[i] != tests) {new_line = true; show_total = true; printf("R%d(svc)=%u ", i, matched.R_svc[i]);} }
+					for (int i = 0; i < 2; i++) { if (matched.R_svc[i] != tests) {failed_print = true; new_line = true; printf("R%d(svc)=%u\n", i, matched.R_svc[i]);} }
 					if (new_line) { printf("\n"); new_line = false; }
 
-					for (int i = 0; i < 2; i++) { if (matched.R_abt[i] != tests) {new_line = true; show_total = true; printf("R%d(abt)=%u ", i, matched.R_abt[i]);} }
+					for (int i = 0; i < 2; i++) { if (matched.R_abt[i] != tests) {failed_print = true; new_line = true; printf("R%d(abt)=%u\n", i, matched.R_abt[i]);} }
 					if (new_line) { printf("\n"); new_line = false; }
 
-					for (int i = 0; i < 2; i++) { if (matched.R_irq[i] != tests) {new_line = true; show_total = true; printf("R%d(irq)=%u ", i, matched.R_irq[i]);} }
+					for (int i = 0; i < 2; i++) { if (matched.R_irq[i] != tests) {failed_print = true; new_line = true; printf("R%d(irq)=%u\n", i, matched.R_irq[i]);} }
 					if (new_line) { printf("\n"); new_line = false; }
 
-					for (int i = 0; i < 2; i++) { if (matched.R_und[i] != tests) {new_line = true; show_total = true; printf("R%d(und)=%u ", i, matched.R_und[i]);} }
+					for (int i = 0; i < 2; i++) { if (matched.R_und[i] != tests) {failed_print = true; new_line = true; printf("R%d(und)=%u\n", i, matched.R_und[i]);} }
 					if (new_line) { printf("\n"); new_line = false; }
 
-					if (matched.CPSR != tests) printf("CPSR=%u\n", matched.CPSR);
-
-					for (int i = 0; i < 5; i++) { if (matched.SPSR[i] != tests) {new_line = true; show_total = true; printf("SPSR%d=%u ", i, matched.SPSR[i]);} }
+					if (matched.CPSR != tests) {failed_print = true; new_line = true; printf("CPSR=%u\n", matched.CPSR);}
 					if (new_line) { printf("\n"); new_line = false; }
 
-					if (show_total) { printf("Total: %lld\n", tests); show_total = false; }
+					for (int i = 0; i < 5; i++) { if (matched.SPSR[i] != tests) {failed_print = true; new_line = true; printf("SPSR%d=%u\n", i, matched.SPSR[i]);} }
+					if (new_line) { printf("\n"); new_line = false; }
+
+					if (failed_print) { printf("Total: %lld\n", tests); failed_print = false; }
+					else printf("All tests passed\n");
 				}
 			}
 		}
@@ -461,6 +467,13 @@ int main(int argc, char** argv)
         return 1;
     }
 
+	// std::string string_test = "Test";
+	std::string string_test = "Tester les instructions";
+	// std::string string_core = "Core";
+	std::string string_core = "Processeur";
+	// std::string string_run_instr = "Step intr.";
+	std::string string_run_instr = "Exécuter une instruction";
+
 	#ifdef AGB_MODE
 
 		Limeboy::AGB gba;
@@ -472,7 +485,7 @@ int main(int argc, char** argv)
 		if (access(argv[2], F_OK) == 0)
 			gba.load_file(0x00000000, argv[2]);
 		else
-			gba.cpu.regSet(Limeboy::AGB::ARM7TDMI::PC, 0x08000000);
+			gba.cpu.register_set(Limeboy::AGB::ARM7TDMI::PC, 0x08000000);
 
 	#else // DMG/CGB_MODE
 
@@ -611,20 +624,20 @@ int main(int argc, char** argv)
 
 			// Create the ImGui interface
 			ImGui::SetNextWindowPos(ImVec2(152,12), ImGuiCond_FirstUseEver);
-			ImGui::Begin("Core", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
+			ImGui::Begin(string_core.c_str(), NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
 				#ifdef AGB_MODE
 					static MemoryEditor mem_editor;
 					mem_editor.DrawWindow("Memory Editor (BIOS)", gba.bus.BIOS, 0x4000);
 					mem_editor.DrawWindow("Memory Editor (Flash ROM)", gba.bus.FlashROM, 0x2000000);
 
-					ImGui::Text("R0:   %08X   R1:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R0, 0), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R1, 0));
-					ImGui::Text("R2:   %08X   R3:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R2, 0), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R3, 0));
-					ImGui::Text("R4:   %08X   R5:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R4, 0), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R5, 0));
-					ImGui::Text("R6:   %08X   R7:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R6, 0), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R7, 0));
-					ImGui::Text("R8:   %08X   R9:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R8, 0), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R9, 0));
-					ImGui::Text("R10:  %08X   R11: %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R10, 0), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R11, 0));
-					ImGui::Text("R12:  %08X   SP:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R12, 0), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R13, 0));
-					ImGui::Text("LR:   %08X   PC:  %08X", gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R14, 0), gba.cpu.regGet(Limeboy::AGB::ARM7TDMI::R15, 0));
+					ImGui::Text("R0:   %08X   R1:  %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R0), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R1));
+					ImGui::Text("R2:   %08X   R3:  %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R2), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R3));
+					ImGui::Text("R4:   %08X   R5:  %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R4), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R5));
+					ImGui::Text("R6:   %08X   R7:  %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R6), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R7));
+					ImGui::Text("R8:   %08X   R9:  %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R8), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R9));
+					ImGui::Text("R10:  %08X   R11: %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R10), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R11));
+					ImGui::Text("R12:  %08X   SP:  %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R12), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R13));
+					ImGui::Text("LR:   %08X   PC:  %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R14), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R15));
 					ImGui::Text("CPSR: %08X", gba.cpu.CPSR);
 
 					ImGui::Separator();
@@ -645,13 +658,14 @@ int main(int argc, char** argv)
 				#endif
 
 				#ifdef USE_SINGLE_STEP_TESTS
-					if (ImGui::Button("Test"))
+					if (ImGui::Button(string_test.c_str()))
 					{
 						#ifdef AGB_MODE
 							Run_Test(gba);
 						#else // DMG/CGB_MODE
 							Run_Test(gameboy);
 						#endif
+						exit(0);
 					}
 					ImGui::SameLine();
 				#else
@@ -660,7 +674,7 @@ int main(int argc, char** argv)
 				ImGui::Checkbox("Limit framerate", &throttled);
 				ImGui::Separator();
 				if (active) ImGui::BeginDisabled();
-				if (ImGui::Button("Step intr."))
+				if (ImGui::Button(string_run_instr.c_str()))
 				{
 					#ifdef AGB_MODE
 

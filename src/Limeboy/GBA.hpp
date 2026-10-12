@@ -89,177 +89,19 @@ namespace Limeboy
 				;
 			}
 
-			uint32_t regGet(int index, uint8_t r15_increment)
+			void reset()
 			{
-				switch (CPSR & 0b11111)
-				{
-					default:
-					case SystemMode:
-					case UserMode:
-						switch (index)
-						{
-							default: return R[index];
-							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: return R[13];
-							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: return R[14];
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + r15_increment;
+				R14_svc = R[15];
+				SPSR_svc = CPSR;
+				CPSR &= ~0x1F;
+				CPSR |= 0b10011 | fI | fF;
+				CPSR &= ~fT;
 
-							case A7TDMI_Regs::SPSR:
-								assert(0 && "Illegal operation.");
-								return 0;
-						}
-						break;
-
-					case FIQMode:
-						switch (index)
-						{
-							default: return R[index];
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + r15_increment;
-
-							case A7TDMI_Regs::R8: return R8_fiq;
-							case A7TDMI_Regs::R9: return R9_fiq;
-							case A7TDMI_Regs::R10: return R10_fiq;
-							case A7TDMI_Regs::R11: return R11_fiq;
-							case A7TDMI_Regs::R12: return R12_fiq;
-							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: return R13_fiq;
-							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: return R14_fiq;
-							case A7TDMI_Regs::SPSR: return SPSR_fiq;
-						}
-						break;
-
-					case SupervisorMode:
-						switch (index)
-						{
-							default: return R[index];
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + r15_increment;
-
-							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: return R13_svc;
-							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: return R14_svc;
-							case A7TDMI_Regs::SPSR: return SPSR_svc;
-						}
-						break;
-
-					case AbortMode:
-						switch (index)
-						{
-							default: return R[index];
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + r15_increment;
-
-							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: return R13_abt;
-							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: return R14_abt;
-							case A7TDMI_Regs::SPSR: return SPSR_abt;
-						}
-						break;
-
-					case IRQMode:
-						switch (index)
-						{
-							default: return R[index];
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + r15_increment;
-
-							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: return R13_irq;
-							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: return R14_irq;
-							case A7TDMI_Regs::SPSR: return SPSR_irq;
-						}
-						break;
-
-					case UndefinedMode:
-						switch (index)
-						{
-							default: return R[index];
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + r15_increment;
-
-							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: return R13_und;
-							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: return R14_und;
-							case A7TDMI_Regs::SPSR: return SPSR_und;
-						}
-						break;
-				}
+				R[15] = 0x00000000;
 			}
 
-			void regSet(int index, uint32_t value)
-			{
-				switch (CPSR & 0b11111)
-				{
-					default:
-					case SystemMode:
-					case UserMode:
-						switch (index)
-						{
-							default: while (R[index] != value) {R[index] = value;} break;
-							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: while (R[13] != value) {R[13] = value;} break;
-							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: while (R[14] != value) {R[14] = value;} break;
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value + 4; break;
-
-							case A7TDMI_Regs::SPSR: assert(0 && "Illegal operation."); return;
-						}
-						break;
-
-					case FIQMode:
-						switch (index)
-						{
-							default: while (R[index] != value) {R[index] = value;} break;
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value + 4; break;
-
-							case A7TDMI_Regs::R8: while (R8_fiq != value) {R8_fiq = value;} break;
-							case A7TDMI_Regs::R9: while (R9_fiq != value) {R9_fiq = value;} break;
-							case A7TDMI_Regs::R10: while (R10_fiq != value) {R10_fiq = value;} break;
-							case A7TDMI_Regs::R11: while (R11_fiq != value) {R11_fiq = value;} break;
-							case A7TDMI_Regs::R12: while (R12_fiq != value) {R12_fiq = value;} break;
-							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: while (R13_fiq != value) {R13_fiq = value;} break;
-							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: while (R14_fiq != value) {R14_fiq = value;} break;
-							case A7TDMI_Regs::SPSR: SPSR_fiq = value; break;
-						}
-						break;
-
-					case SupervisorMode:
-						switch (index)
-						{
-							default: while (R[index] != value) {R[index] = value;} break;
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value + 4; break;
-
-							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: while (R13_svc != value) {R13_svc = value;} break;
-							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: while (R14_svc != value) {R14_svc = value;} break;
-							case A7TDMI_Regs::SPSR: SPSR_svc = value; break;
-						}
-						break;
-
-					case AbortMode:
-						switch (index)
-						{
-							default: while (R[index] != value) {R[index] = value;} break;
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value + 4; break;
-
-							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: while (R13_abt != value) {R13_abt = value;} break;
-							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: while (R14_abt != value) {R14_abt = value;} break;
-							case A7TDMI_Regs::SPSR: SPSR_abt = value; break;
-						}
-						break;
-
-					case IRQMode:
-						switch (index)
-						{
-							default: while (R[index] != value) {R[index] = value;} break;
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value + 4; break;
-
-							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: while (R13_irq != value) {R13_irq = value;} break;
-							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: while (R14_irq != value) {R14_irq = value;} break;
-							case A7TDMI_Regs::SPSR: SPSR_irq = value; break;
-						}
-						break;
-
-					case UndefinedMode:
-						switch (index)
-						{
-							default: while (R[index] != value) {R[index] = value;} break;
-							case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value + 4; break;
-
-							case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: while (R13_und != value) {R13_und = value;} break;
-							case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: while (R14_und != value) {R14_und = value;} break;
-							case A7TDMI_Regs::SPSR: SPSR_und = value; break;
-						}
-						break;
-				}
-			}
+			uint32_t register_read(int index, int pc_offset = 0);
+			void register_set(int index, uint32_t value);
 
 			ARM7TDMI()
 			{
@@ -405,13 +247,14 @@ namespace Limeboy
 			};
 			struct Pipeline pipelines[3];
 
+			void arm_shift_reg(uint8_t opcode, uint32_t &value, bool &carry_out);
 			void arm_bx(struct Pipeline &instr);
 			void arm_b_bl(struct Pipeline &instr);
 			void arm_mul_mla(struct Pipeline &instr);
 			void arm_mull_mlal(struct Pipeline &instr);
 			void arm_swp(struct Pipeline &instr);
-			void arm_ldr_str_imm(struct Pipeline &instr);
-			void arm_ldr_str_reg(struct Pipeline &instr);
+			void arm_ldr_str(struct Pipeline &instr);
+			void arm_data_proc(struct Pipeline &instr);
 			void arm_swi(struct Pipeline &instr);
 
 			void fetch();
@@ -515,12 +358,32 @@ namespace Limeboy
 				for (size_t i = 0; i < cpu.transactions.size(); i++)
 				{
 					if (cpu.transactions[i].written) continue;
-					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr) { cpu.transactions[i].written = true; printf("written %02X at %08X\n", value, addr); }
-					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+1) { cpu.transactions[i].written = true; printf("written %02X at %08X\n", value, addr); }
-					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+2) { cpu.transactions[i].written = true; printf("written %02X at %08X\n", value, addr); }
-					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+3) { cpu.transactions[i].written = true; printf("written %02X at %08X\n", value, addr); }
+					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr) {
+						cpu.transactions[i].written = true;
+						// printf("written %02X at %08X\n", value, addr);
+					}
+					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+1) {
+						cpu.transactions[i].written = true;
+						// printf("written %02X at %08X\n", value, addr);
+					}
+					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+2) {
+						cpu.transactions[i].written = true;
+						// printf("written %02X at %08X\n", value, addr);
+					}
+					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+3) {
+						cpu.transactions[i].written = true;
+						// printf("written %02X at %08X\n", value, addr);
+					}
 					if (cpu.transactions[i].written) return;
 				}
+				// *************************************************
+				printf("warning: no match found, value=%01X addr=%04X\n", value, addr);
+				for (size_t i = 0; i < cpu.transactions.size(); i++)
+				{
+					if (cpu.transactions[i].kind == 2) printf("transaction %lld: value=%01X addr=%04X\n", i, cpu.transactions[i].data, cpu.transactions[i].addr);
+				}
+				printf("\n");
+				// *************************************************
 
 				if (addr >= 0x00000000 && addr <= 0x00003FFF) BIOS[addr-0x00000000] = value;
 				if (addr >= 0x02000000 && addr <= 0x02FFFFFF) EWRAM[(addr-0x02000000) % 0x40000] = value;
@@ -539,10 +402,24 @@ namespace Limeboy
 				for (size_t i = 0; i < cpu.transactions.size(); i++)
 				{
 					if (cpu.transactions[i].written) continue;
-					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr) { cpu.transactions[i].written = true; printf("written %04X at %08X\n", value, addr); }
-					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+2) { cpu.transactions[i].written = true; printf("written %04X at %08X\n", value, addr); }
+					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr && value == cpu.transactions[i].data) {
+						cpu.transactions[i].written = true;
+						// printf("written %04X at %08X\n", value, addr);
+					}
+					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+2 && value == cpu.transactions[i].data) {
+						cpu.transactions[i].written = true;
+						// printf("written %04X at %08X\n", value, addr);
+					}
 					if (cpu.transactions[i].written) return;
 				}
+				// *************************************************
+				printf("warning: no match found, value=%02X addr=%04X\n", value, addr);
+				for (size_t i = 0; i < cpu.transactions.size(); i++)
+				{
+					if (cpu.transactions[i].kind == 2) printf("transaction %lld: value=%02X addr=%04X\n", i, cpu.transactions[i].data, cpu.transactions[i].addr);
+				}
+				printf("\n");
+				// *************************************************
 
 				write8(addr, value & 0xFF);
 				write8(addr+1, value >> 8 & 0xFF);
@@ -552,9 +429,20 @@ namespace Limeboy
 				for (size_t i = 0; i < cpu.transactions.size(); i++)
 				{
 					if (cpu.transactions[i].written) continue;
-					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr) { cpu.transactions[i].written = true; printf("written %08X at %08X\n", value, addr); }
+					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr && value == cpu.transactions[i].data) {
+						cpu.transactions[i].written = true;
+						// printf("written %08X at %08X\n", value, addr);
+					}
 					if (cpu.transactions[i].written) return;
 				}
+				// *************************************************
+				printf("warning: no match found, value=%04X addr=%04X\n", value, addr);
+				for (size_t i = 0; i < cpu.transactions.size(); i++)
+				{
+					if (cpu.transactions[i].kind == 2) printf("transaction %lld: value=%04X addr=%04X\n", i, cpu.transactions[i].data, cpu.transactions[i].addr);
+				}
+				printf("\n");
+				// *************************************************
 
 				write8(addr, value & 0xFF);
 				write8(addr+1, value >> 8 & 0xFF);
@@ -570,7 +458,8 @@ namespace Limeboy
 
 		void reset()
 		{
-			cpu = ARM7TDMI();
+			// cpu = ARM7TDMI();
+			cpu.reset();
 		}
 
 		void step()
