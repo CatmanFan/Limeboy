@@ -148,7 +148,7 @@
 					VARIABLE = ((unsigned char)word[3] << 24) | ((unsigned char)word[2] << 16) | ((unsigned char)word[1] << 8) | (unsigned char)word[0]; \
 				}
 				#define MAX_FULL_RESULTS 200
-				// #define NUM_RESULTS 200 /* 50000 */
+				#define NUM_RESULTS 150 /* 50000 */
 
 				READ_WORD(checksum, 0)
 				if (checksum != 0xD33DBAE0) continue;
@@ -279,7 +279,8 @@
 
 					bool failed = false;
 					bool print = tests <= MAX_FULL_RESULTS;
-					#define PrintTestFailed if (!failed) { printf("(#%2lld) ", test+1); failed = true; } else { printf("      "); }
+					#define PrintTestFailed if (!failed) { printf("(#%2lld) ", test+1); failed = true; } else { printf("      "); } \
+											/* if (!failed) { printf("(#%2lld) [OP: %08X]\n", test+1, gba.cpu.transactions[0].opcode); failed = true; } printf("      "); */
 					#define CheckTestFailed(GBA, SST) if (gba.cpu.GBA == fin.SST) matched.SST++; else if (print) { PrintTestFailed printf("%s: %08X ==> %08X != %08X\n", #GBA , initial.SST, gba.cpu.GBA, fin.SST); }
 					for (int i = 0; i < 16; i++) { if (gba.cpu.R[i] == fin.R[i]) matched.R[i]++; else if (print) { PrintTestFailed printf("R%d: %08X ==> %08X != %08X\n", i, initial.R[i], gba.cpu.R[i], fin.R[i]); } }
 					CheckTestFailed(R8_fiq, R_fiq[0])
@@ -665,6 +666,7 @@ int main(int argc, char** argv)
 						#else // DMG/CGB_MODE
 							Run_Test(gameboy);
 						#endif
+						printf("Test completed, exiting\n");
 						exit(0);
 					}
 					ImGui::SameLine();

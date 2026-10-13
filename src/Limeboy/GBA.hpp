@@ -255,6 +255,7 @@ namespace Limeboy
 			void arm_swp(struct Pipeline &instr);
 			void arm_ldr_str(struct Pipeline &instr);
 			void arm_data_proc(struct Pipeline &instr);
+			void arm_mrs(struct Pipeline &instr);
 			void arm_swi(struct Pipeline &instr);
 
 			void fetch();
@@ -358,19 +359,19 @@ namespace Limeboy
 				for (size_t i = 0; i < cpu.transactions.size(); i++)
 				{
 					if (cpu.transactions[i].written) continue;
-					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr) {
+					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr && (value == (cpu.transactions[i].data & 0xFF) || value == (cpu.transactions[i].data >> 24 & 0xFF))) {
 						cpu.transactions[i].written = true;
 						// printf("written %02X at %08X\n", value, addr);
 					}
-					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+1) {
+					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+1 && (value == (cpu.transactions[i].data >> 8 & 0xFF) || value == (cpu.transactions[i].data >> 16 & 0xFF))) {
 						cpu.transactions[i].written = true;
 						// printf("written %02X at %08X\n", value, addr);
 					}
-					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+2) {
+					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+2 && (value == (cpu.transactions[i].data >> 16 & 0xFF) || value == (cpu.transactions[i].data >> 8 & 0xFF))) {
 						cpu.transactions[i].written = true;
 						// printf("written %02X at %08X\n", value, addr);
 					}
-					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+3) {
+					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+3 && (value == (cpu.transactions[i].data >> 24 & 0xFF) || value == (cpu.transactions[i].data & 0xFF))) {
 						cpu.transactions[i].written = true;
 						// printf("written %02X at %08X\n", value, addr);
 					}
