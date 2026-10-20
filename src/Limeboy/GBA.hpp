@@ -240,7 +240,7 @@ namespace Limeboy
 				ARM_SWI,
 
 				THUMB_ADD_SUB = 23,
-				THUMB_LSL_LSR_ASR_ROR,
+				THUMB_LSL_LSR_ASR,
 				THUMB_MOV_CMP_ADD_SUB,
 				THUMB_DataProc,
 				THUMB_BX,
@@ -296,6 +296,14 @@ namespace Limeboy
 			void arm_swi(struct Pipeline &instr);
 			void arm_ldrh_strh_ldrsb_ldrsh(struct Pipeline &instr);
 			void arm_ldm_stm(struct Pipeline &instr);
+
+			void thumb_bx(struct Pipeline &instr);
+			void thumb_bcc(struct Pipeline &instr);
+			void thumb_b(struct Pipeline &instr);
+			void thumb_swi(struct Pipeline &instr);
+			void thumb_ldr_relpc(struct Pipeline &instr);
+			void thumb_lsl_lsr_asr(struct Pipeline &instr);
+			void thumb_mov_cmp_add_sub(struct Pipeline &instr);
 
 			void fetch();
 			void decode();
@@ -498,6 +506,7 @@ namespace Limeboy
 			cpu.reset();
 		}
 
+		uint32_t lcd[240*160];
 		void step()
 		{
 			if (cpu.cycles && cpu.cycles--) return;
@@ -514,11 +523,34 @@ namespace Limeboy
 				cpu.R[15] += (cpu.CPSR & ARM7TDMI::fT) ? 2 : 4;
 			}
 		}
+
 		void run_frame()
 		{
-			for (int i = 0; i < 280896; i++)
+			for (int i = 0; i < 280898; i++)
 			{
+				bus.write16(0x04000130, 0xFFFF);
 				step();
+			}
+
+			// Update PPU, assume Mode4
+			uint8_t DISPCNT = bus.read8(0x04000000);
+			switch (DISPCNT & 0b111)
+			{
+				case 3:
+					break;
+				case 4:
+					for (int y = 0; y < 160; y++)
+					{
+						for (int x = 0; x < 240; x++)
+						{
+							uint16_t palette_entry = bus.read16(0x05000000 + bus.read8(((DISPCNT & 0x10) ? 0x0600A000 : 0x06000000) + y*240 + x));
+							uint8_t r = ((palette_entry & 0b11111) * 255) / 31;
+							uint8_t g = ((palette_entry >> 5 & 0b11111) * 255) / 31;
+							uint8_t b = ((palette_entry >> 10 & 0b11111) * 255) / 31;
+							lcd[y*240+x] = (r << 24) | (g << 16) | (b << 8) | 0xFF;
+						}
+					}
+					break;
 			}
 		}
 

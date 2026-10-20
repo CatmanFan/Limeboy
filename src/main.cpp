@@ -148,7 +148,7 @@
 					VARIABLE = ((unsigned char)word[3] << 24) | ((unsigned char)word[2] << 16) | ((unsigned char)word[1] << 8) | (unsigned char)word[0]; \
 				}
 				#define MAX_FULL_RESULTS 1405
-				#define NUM_RESULTS 20 /* 50000 */
+				// #define NUM_RESULTS 25 /* 50000 */
 
 				READ_WORD(checksum, 0)
 				if (checksum != 0xD33DBAE0) continue;
@@ -604,6 +604,15 @@ int main(int argc, char** argv)
 		#ifndef USE_SINGLE_STEP_TESTS
 			#ifdef AGB_MODE
 				static bool active = false;
+
+				if (active)
+				{
+					gba.run_frame();
+
+					#ifdef USE_IMGUI
+					SDL_UpdateTexture(framebuffer, NULL, &gba.lcd[0], 240*sizeof(uint32_t));
+					#endif
+				}
 			#else // DMG/CGB_MODE
 				static bool active = true;
 				gameboy.must_log = !active;
@@ -706,8 +715,7 @@ int main(int argc, char** argv)
 				{
 					#ifdef AGB_MODE
 
-						for (int i = 0; i < 279620; i++)
-							gba.step();
+						gba.run_frame();
 
 					#else // DMG/CGB_MODE
 

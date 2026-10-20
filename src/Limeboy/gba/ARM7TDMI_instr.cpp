@@ -12,12 +12,12 @@ using namespace Limeboy;
 static void CPU_LOG(const uint32_t pc, const char* fmt, ...)
 {
 	// Copy arguments to string and allocate buffer
-	char szBuff[512];
-	va_list args;
-	va_start(args, fmt);
-	vsnprintf(szBuff, sizeof(szBuff), fmt, args);
-	va_end(args);
-	printf("[ARMv4:%08X] %s\n", pc, szBuff);
+	// char szBuff[512];
+	// va_list args;
+	// va_start(args, fmt);
+	// vsnprintf(szBuff, sizeof(szBuff), fmt, args);
+	// va_end(args);
+	// printf("[ARMv4:%08X] %s\n", pc, szBuff);
 }
 
 void Limeboy::AGB::ARM7TDMI::register_unpredictable(int index)
@@ -586,7 +586,7 @@ void Limeboy::AGB::ARM7TDMI::arm_mull_mlal(struct Pipeline &instr)
 
 		if (S) {
 			CPSR_FLAG(fN, result & 0x8000000000000000)
-			CPSR_FLAG(fZ, !(result & 0xFFFFFFFFFFFFFFFF))
+			CPSR_FLAG(fZ, result == 0)
 			// fC and fV set to unpredictable, ignored
 			unpredictable.CPSR = true;
 		}
@@ -615,7 +615,7 @@ void Limeboy::AGB::ARM7TDMI::arm_mull_mlal(struct Pipeline &instr)
 
 		if (S) {
 			CPSR_FLAG(fN, result & 0x8000000000000000)
-			CPSR_FLAG(fZ, !(result & 0xFFFFFFFFFFFFFFFF))
+			CPSR_FLAG(fZ, result == 0)
 			// fC and fV set to unpredictable, ignored
 			unpredictable.CPSR = true;
 		}
@@ -1211,8 +1211,9 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 	char Rlist_log[64];
 	if (Rn == R15) register_unpredictable(15);
 
-	uint32_t address = register_read(Rn, 8);
-	uint32_t address_end;
+	uint32_t Rn_data = register_read(Rn, 8);
+	uint32_t address = 0;
+	uint32_t address_end = 0;
 	
 	int set_bits = 0;
 	{
@@ -1237,41 +1238,42 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 
 	if (P && U)
 	{
-		if (W)
-		{
-			register_set(Rn, address + (set_bits << 2));
-		}
-		address_end = address + (set_bits << 2);
-		address += 4;
+		address = Rn_data + 4;
+		address_end = Rn_data + (set_bits << 2);
 	}
-	if (!P && U)
+	else if (!P && U)
 	{
-		if (W)
-		{
-			register_set(Rn, address + (set_bits << 2));
-		}
-		address_end = address + (set_bits << 2) - 4;
+		address = Rn_data;
+		address_end = Rn_data + (set_bits << 2) - 4;
 	}
-	if (P && !U)
+	else if (P && !U)
 	{
-		if (W)
-		{
-			register_set(Rn, address - (set_bits << 2));
-		}
-		address_end = address - 4;
-		address -= (set_bits << 2);
+		address = Rn_data - (set_bits << 2);
+		address_end = Rn_data - 4;
 	}
-	if (!P && !U)
+	else
 	{
-		if (W)
-		{
-			register_set(Rn, address - (set_bits << 2));
-		}
-		address_end = address;
-		address -= (set_bits << 2) + 4;
+		address = Rn_data - (set_bits << 2) + 4;
+		address_end = Rn_data;
 	}
 
-	CPU_LOG(instr.addr, "%sM%s%s%s R%d%s,<%s>%s", L ? "LD" : "ST", ARM_COND_NAME, P ? "P" : "", U ? "U" : "", Rn, W ? "!" : "", Rlist_log, S ? "^" : "");
+	if (W)
+	{
+		if (U)
+		{
+			uint32_t adjusted = Rn_data + (set_bits << 2);
+			if (S) R[Rn] = adjusted;
+			else register_set(Rn, adjusted);
+		}
+		else
+		{
+			uint32_t adjusted = Rn_data - (set_bits << 2);
+			if (S) R[Rn] = adjusted;
+			else register_set(Rn, adjusted);
+		}
+	}
+
+	CPU_LOG(instr.addr, "%sM%s%s%s R%d%s,{%s}%s", L ? "LD" : "ST", ARM_COND_NAME, P ? "P" : "", U ? "U" : "", Rn, W ? "!" : "", Rlist_log, S ? "^" : "");
 
 	if (L)
 	{
@@ -1283,6 +1285,7 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 				{
 					uint32_t reg_data = AGB::bus.read32(address);
 					address += 4;
+					// printf("R%i = %08X\n", i, reg_data);
 
 					if (i == 15)
 					{
@@ -1290,14 +1293,14 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 							CPSR = register_read(SPSR);
 
 						register_unpredictable(15);
-						reg_data &= (CPSR & fT) ? 0xFFFFFFFE : 0xFFFFFFFC;
+						reg_data &= (CPSR & fT) ? 0xFFFFFFFE : 0xFFFFFFFC; // ARMv4T and above set to 0xFFFFFFFE if T bit is 1, otherwise 0xFFFFFFFC
 					}
 
 					R[i] = reg_data;
 
 					// if (Rn == R15) unpredictable.R[i] = true;
-					if ((CPSR & SystemMode) == SystemMode || (CPSR & SystemMode) == UserMode) register_unpredictable(i);
-					if ((CPSR & SystemMode) == SystemMode || (CPSR & SystemMode) == UserMode) unpredictable.R[i] = true;
+					// if ((CPSR & SystemMode) == SystemMode || (CPSR & SystemMode) == UserMode) register_unpredictable(i);
+					// if ((CPSR & SystemMode) == SystemMode || (CPSR & SystemMode) == UserMode) unpredictable.R[i] = true;
 				}
 			}
 		}
@@ -1336,4 +1339,228 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 			}
 		}
 	}
+
+	if (address_end != address - 4)
+	{
+		// assert false or warn?
+	}
+}
+
+/** NOTE:
+/   Identical to arm_bx except for:
+/   - halfword
+/   - Rm position in instruction
+/   *************************/
+void Limeboy::AGB::ARM7TDMI::thumb_bx(struct Pipeline &instr)
+{
+	uint8_t Rm = instr.halfword >> 3 & 0xF;
+
+	CPU_LOG(instr.addr, "BX %08X", register_read(Rm));
+	R[15] = register_read(Rm, 0);
+	CPSR_FLAG(fT, (R[15] & 1) != 0)
+	R[15] &= 0xFFFFFFFE;
+	// R[15] += (CPSR & fT) ? 4 : 8; /// SST hotfix
+
+	cycles += S_CYCLE(2) + N_CYCLE(1);
+	pipeline_needs_flush = true;
+}
+
+/** NOTE:
+/   Identical to arm_b_bl except for:
+/   - halfword
+/   - bitshift by 1 instead of 2
+/   *************************/
+void Limeboy::AGB::ARM7TDMI::thumb_bcc(struct Pipeline &instr)
+{
+	bool cond = false;
+	switch (instr.halfword >> 8 & 0xF)
+	{
+		case 0b0000: cond = CPSR & fZ; break;
+		case 0b0001: cond = !(CPSR & fZ); break;
+		case 0b0010: cond = CPSR & fC; break;
+		case 0b0011: cond = !(CPSR & fC); break;
+		case 0b0100: cond = CPSR & fN; break;
+		case 0b0101: cond = !(CPSR & fN); break;
+		case 0b0110: cond = CPSR & fV; break;
+		case 0b0111: cond = !(CPSR & fV); break;
+		case 0b1000: cond = (CPSR & fC) && !(CPSR & fZ); break;
+		case 0b1001: cond = !(CPSR & fC) || (CPSR & fZ); break;
+		case 0b1010: cond = (((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
+		case 0b1011: cond = !(((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
+		case 0b1100: cond = !(CPSR & fZ) && (((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
+		case 0b1101: cond = (CPSR & fZ)  || !(((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
+		case 0b1110: cond = true; break;
+	}
+
+	if (!cond)
+	{
+		// Taken as a NOP
+		cycles++;
+		return;
+	}
+
+	// Mask and sign-extend
+	uint32_t offset = (instr.word & 0xFF) << 1;
+	if (offset & 0x100) offset |= 0xFFFFFE00;
+
+	CPU_LOG(instr.addr, "B%s %08X", (instr.word & 0xF00) == 0x000 ? "EQ" :
+									(instr.word & 0xF00) == 0x100 ? "NE" :
+									(instr.word & 0xF00) == 0x200 ? "CS" :
+									(instr.word & 0xF00) == 0x300 ? "CC" :
+									(instr.word & 0xF00) == 0x400 ? "MI" :
+									(instr.word & 0xF00) == 0x500 ? "PL" :
+									(instr.word & 0xF00) == 0x600 ? "VS" :
+									(instr.word & 0xF00) == 0x700 ? "VC" :
+									(instr.word & 0xF00) == 0x800 ? "HI" :
+									(instr.word & 0xF00) == 0x900 ? "LS" :
+									(instr.word & 0xF00) == 0xA00 ? "GE" :
+									(instr.word & 0xF00) == 0xB00 ? "LT" :
+									(instr.word & 0xF00) == 0xC00 ? "GT" :
+									(instr.word & 0xF00) == 0xD00 ? "LE" :
+									(instr.word & 0xF00) == 0xE00 ? "AL" : "", offset);
+
+	R[15] += static_cast<int32_t>(offset);
+	cycles += S_CYCLE(2) + N_CYCLE(1);
+	pipeline_needs_flush = true;
+}
+
+void Limeboy::AGB::ARM7TDMI::thumb_b(struct Pipeline &instr)
+{
+	// Mask and sign-extend
+	uint32_t offset = (instr.word & 0x7FF) << 1;
+	if (offset & 0x800) offset |= 0xFFFFF000;
+
+	CPU_LOG(instr.addr, "B %08X", offset);
+
+	R[15] += static_cast<int32_t>(offset);
+	cycles += S_CYCLE(2) + N_CYCLE(1);
+	pipeline_needs_flush = true;
+}
+
+/** NOTE:
+/   Identical to arm_bx except for:
+/   - halfword
+/   *************************/
+void Limeboy::AGB::ARM7TDMI::thumb_swi(struct Pipeline &instr)
+{
+	CPU_LOG(instr.addr, "SWI %06X", instr.halfword & 0xFF);
+
+	// ARM Architecture Manual procedure, GBA hardware might be different?
+	// Switch to supervisor mode in CPSR, bank-swap R14 and SPSR with address of following instruction and current CPSR
+	R14_svc = instr.addr + 2;
+	SPSR_svc = CPSR;
+	CPSR &= ~SystemMode;
+	CPSR &= ~fT;
+	CPSR |= SupervisorMode;
+	CPSR |= fI;
+	R[15] = 0x08; // switch PC to SWI vector
+
+	cycles += S_CYCLE(2) + N_CYCLE(1);
+}
+
+void Limeboy::AGB::ARM7TDMI::thumb_ldr_relpc(struct Pipeline &instr)
+{
+	uint8_t Rd = instr.halfword >> 8 & 7;
+	uint32_t address = (R[15] & ~0b11) + ((instr.halfword & 0xFF) << 2);
+	CPU_LOG(instr.addr, "LDR R%d,[PC,%02X]", Rd, instr.halfword & 0xFF);
+	R[Rd] = AGB::bus.read32(address);
+}
+
+void Limeboy::AGB::ARM7TDMI::thumb_lsl_lsr_asr(struct Pipeline &instr)
+{
+	uint8_t Rd = instr.halfword & 7;
+	uint8_t Rs = instr.halfword >> 3 & 7;
+	uint8_t Offset5 = instr.halfword >> 6 & 0b11111;
+	uint8_t op = instr.halfword >> 11 & 3;
+	uint32_t result = R[Rs];
+
+	switch (op)
+	{
+		case 0:
+			CPU_LOG(instr.addr, "LSL R%d,R%d,#%d", Rd, Rs, Offset5);
+			if (Offset5 > 0) {
+				CPSR_FLAG(fC, result & (1 << (32 - Offset5)));
+				result <<= Offset5;
+			}
+			break;
+
+		case 1:
+			CPU_LOG(instr.addr, "LSR R%d,R%d,#%d", Rd, Rs, Offset5);
+			if (Offset5 > 0) {
+				CPSR_FLAG(fC, result & (1 << (Offset5 - 1)));
+				result >>= Offset5;
+			} else {
+				CPSR_FLAG(fC, result & 0x80000000);
+				result = 0;
+			}
+			break;
+
+		case 2:
+			CPU_LOG(instr.addr, "ASR R%d,R%d,#%d", Rd, Rs, Offset5);
+			if (Offset5 > 0) {
+				CPSR_FLAG(fC, result & (1 << (Offset5 - 1)));
+				for (uint8_t i = 0; i < Offset5; i++) result = (result >> 1) | (result & 0x80000000);
+			} else {
+				CPSR_FLAG(fC, result & 0x80000000);
+				result = (result & 0x80000000) ? 0xFFFFFFFF : 0;
+			}
+			break;
+	}
+
+	CPSR_FLAG(fN, result & 0x80000000)
+	CPSR_FLAG(fZ, result == 0)
+	R[Rd] = result;
+}
+
+void Limeboy::AGB::ARM7TDMI::thumb_mov_cmp_add_sub(struct Pipeline &instr)
+{
+	uint8_t Rd = instr.halfword >> 8 & 7;
+	uint8_t op = instr.halfword >> 11 & 3;
+	uint8_t value = instr.halfword & 0xFF;
+
+	switch (op)
+	{
+		case 0:
+			CPU_LOG(instr.addr, "MOV R%d,#%d", Rd, value);
+			R[Rd] = value;
+			CPSR_FLAG(fN, R[Rd] & 0x80000000)
+			CPSR_FLAG(fZ, R[Rd] == 0)
+			break;
+
+		case 1:
+			CPU_LOG(instr.addr, "CMP R%d,#%d", Rd, value);
+			{
+				uint32_t result = R[Rd] - value;
+				CPSR_FLAG(fN, result & 0x80000000)
+				CPSR_FLAG(fZ, result == 0)
+				CPSR_FLAG(fC, value <= R[Rd])
+				CPSR_FLAG(fV, (R[Rd] & 0x80000000) != (value & 0x80000000) && (R[Rd] & 0x80000000) != (result & 0x80000000))
+			}
+			break;
+
+		case 2:
+			CPU_LOG(instr.addr, "ADD R%d,#%d", Rd, value);
+			{
+				uint32_t result = R[Rd] + value;
+				CPSR_FLAG(fN, result & 0x80000000)
+				CPSR_FLAG(fZ, result == 0)
+				CPSR_FLAG(fC, ((uint64_t)R[Rd] + (uint64_t)value) > 0xFFFFFFFF)
+				CPSR_FLAG(fV, (R[Rd] & 0x80000000) == (value & 0x80000000) && (value & 0x80000000) != (result & 0x80000000))
+				R[Rd] = result;
+			}
+			break;
+
+		case 3:
+			CPU_LOG(instr.addr, "SUB R%d,#%d", Rd, value);
+			{
+				uint32_t result = R[Rd] - value;
+				CPSR_FLAG(fN, result & 0x80000000)
+				CPSR_FLAG(fZ, result == 0)
+				CPSR_FLAG(fC, value <= R[Rd])
+				CPSR_FLAG(fV, (R[Rd] & 0x80000000) != (value & 0x80000000) && (R[Rd] & 0x80000000) != (result & 0x80000000))
+				R[Rd] = result;
+			}
+			break;
+	}
+
 }
