@@ -94,8 +94,7 @@ void Limeboy::AGB::ARM7TDMI::decode()
 		else if ((pipelines[index].word & 0b111'11111'000000000000'1111'0000) == 0b000'10010'000000000000'0001'0000) pipelines[index].type = ARM_BX;
 		else if ((pipelines[index].word & 0b111'00000'000000000000'0001'0000) == 0b000'00000'000000000000'0000'0000) pipelines[index].type = ARM_DataProc_ImmS;
 		else if ((pipelines[index].word & 0b111'00000'000000000000'1001'0000) == 0b000'00000'000000000000'0001'0000) pipelines[index].type = ARM_DataProc_RegS;
-		else if ((pipelines[index].word & 0b111'11011'000000000000'0000'0000) == 0b001'10000'000000000000'0000'0000)
-			pipelines[index].type = ARM_DataProc_Undef;
+		else if ((pipelines[index].word & 0b111'11011'000000000000'0000'0000) == 0b001'10000'000000000000'0000'0000) pipelines[index].type = ARM_DataProc_Undef;
 		else if ((pipelines[index].word & 0b111'00000'000000000000'0000'0000) == 0b001'00000'000000000000'0000'0000) pipelines[index].type = ARM_DataProc_ImmV;
 		else if ((pipelines[index].word & 0b111'00000'000000000000'0000'0000) == 0b010'00000'000000000000'0000'0000) pipelines[index].type = ARM_LDR_STR_Imm;
 		else if ((pipelines[index].word & 0b111'00000'000000000000'0001'0000) == 0b011'00000'000000000000'0000'0000) pipelines[index].type = ARM_LDR_STR_Reg;
@@ -184,6 +183,7 @@ void Limeboy::AGB::ARM7TDMI::execute()
 		case ARM_DataProc_ImmS:
 		case ARM_DataProc_ImmV:
 		case ARM_DataProc_RegS:
+		case ARM_DataProc_Undef:
 			arm_data_proc(pipelines[index]);
 			break;
 

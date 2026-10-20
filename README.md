@@ -38,6 +38,7 @@ The following resources were used in the making of this project:
 * [ARM7TDMI datasheet](https://www.dwedit.org/files/ARM7TDMI.pdf)
 * [ARM Assembly Basics](https://azeria-labs.com/writing-arm-assembly-part-1/)
 * [GB Enhanced+ source code](https://github.com/shonumi/gbe-plus) (licensed under GPL-2.0)
+* [ygba source code](https://github.com/RidgeX/ygba) (licensed under BSD-3)
 
 ## To-Do:
 * Add FIFO to GameBoy PPU
