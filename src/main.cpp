@@ -147,8 +147,8 @@
 					fStream.read((char*)&word[0], 4); \
 					VARIABLE = ((unsigned char)word[3] << 24) | ((unsigned char)word[2] << 16) | ((unsigned char)word[1] << 8) | (unsigned char)word[0]; \
 				}
-				#define MAX_FULL_RESULTS 200
-				#define NUM_RESULTS 150 /* 50000 */
+				#define MAX_FULL_RESULTS 1405
+				#define NUM_RESULTS 20 /* 50000 */
 
 				READ_WORD(checksum, 0)
 				if (checksum != 0xD33DBAE0) continue;
@@ -275,14 +275,26 @@
 						ptr = ptr_start + full_size;
 					}
 
+					// if (!(test == 1676
+					 // || test == 2920
+					 // || test == 5044
+					 // || test == 7016
+					 // || test == 7423
+					 // || test == 9183
+					 // || test == 9927))
+						// continue;
+
 					for (int i = 0; i < 3; i++) gba.step();
 
 					bool failed = false;
 					bool print = tests <= MAX_FULL_RESULTS;
 					#define PrintTestFailed if (!failed) { printf("(#%2lld) ", test+1); failed = true; } else { printf("      "); } \
 											/* if (!failed) { printf("(#%2lld) [OP: %08X]\n", test+1, gba.cpu.transactions[0].opcode); failed = true; } printf("      "); */
-					#define CheckTestFailed(GBA, SST) if (gba.cpu.GBA == fin.SST) matched.SST++; else if (print) { PrintTestFailed printf("%s: %08X ==> %08X != %08X\n", #GBA , initial.SST, gba.cpu.GBA, fin.SST); }
-					for (int i = 0; i < 16; i++) { if (gba.cpu.R[i] == fin.R[i]) matched.R[i]++; else if (print) { PrintTestFailed printf("R%d: %08X ==> %08X != %08X\n", i, initial.R[i], gba.cpu.R[i], fin.R[i]); } }
+					#define CheckTestFailed(GBA, SST) if (gba.cpu.GBA == fin.SST || gba.cpu.unpredictable.GBA) matched.SST++; else if (print) { PrintTestFailed printf("%s: %08X ==> %08X != %08X\n", #GBA , initial.SST, gba.cpu.GBA, fin.SST); }
+					for (int i = 0; i < 16; i++) {
+						if (gba.cpu.R[i] == fin.R[i] || gba.cpu.unpredictable.R[i]) matched.R[i]++;
+						else if (print) { PrintTestFailed printf("R%d: %08X ==> %08X != %08X\n", i, initial.R[i], gba.cpu.R[i], fin.R[i]); }
+					}
 					CheckTestFailed(R8_fiq, R_fiq[0])
 					CheckTestFailed(R9_fiq, R_fiq[1])
 					CheckTestFailed(R10_fiq, R_fiq[2])

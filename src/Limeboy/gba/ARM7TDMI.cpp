@@ -82,15 +82,11 @@ void Limeboy::AGB::ARM7TDMI::decode()
 		if ((pipelines[index].word & 0b111'11100'000000000000'1111'0000) == 0b000'00000'000000000000'1001'0000) pipelines[index].type = ARM_MUL_MLA;
 		else if ((pipelines[index].word & 0b111'11000'000000000000'1111'0000) == 0b000'01000'000000000000'1001'0000) pipelines[index].type = ARM_MULL_MLAL;
 		else if ((pipelines[index].word & 0b111'11011'000000000000'1111'0000) == 0b000'10000'000000000000'1001'0000) pipelines[index].type = ARM_SWP;
-		else if ((pipelines[index].word & 0b111'00000'000000000000'1111'0000) == 0b000'00000'000000000000'1011'0000)
-			pipelines[index].type = ARM_LDRH_STRH;
-		else if ((pipelines[index].word & 0b111'00001'000000000000'1101'0000) == 0b000'00001'000000000000'1101'0000)
-			pipelines[index].type = ARM_LDRSB_LDRSH;
+		else if ((pipelines[index].word & 0b111'00000'000000000000'1111'0000) == 0b000'00000'000000000000'1011'0000) pipelines[index].type = ARM_LDRH_STRH;
+		else if ((pipelines[index].word & 0b111'00001'000000000000'1101'0000) == 0b000'00001'000000000000'1101'0000) pipelines[index].type = ARM_LDRSB_LDRSH;
 		else if ((pipelines[index].word & 0b111'11011'000000000000'1111'0000) == 0b000'10000'000000000000'0000'0000) pipelines[index].type = ARM_MRS;
-		else if ((pipelines[index].word & 0b111'11011'000000000000'1111'0000) == 0b000'10010'000000000000'0000'0000)
-			pipelines[index].type = ARM_MSR_Reg;
-		else if ((pipelines[index].word & 0b111'11011'000000000000'0000'0000) == 0b001'10010'000000000000'0000'0000)
-			pipelines[index].type = ARM_MSR_Imm;
+		else if ((pipelines[index].word & 0b111'11011'000000000000'1111'0000) == 0b000'10010'000000000000'0000'0000) pipelines[index].type = ARM_MSR_Reg;
+		else if ((pipelines[index].word & 0b111'11011'000000000000'0000'0000) == 0b001'10010'000000000000'0000'0000) pipelines[index].type = ARM_MSR_Imm;
 		else if ((pipelines[index].word & 0b111'11111'000000000000'1111'0000) == 0b000'10010'000000000000'0001'0000) pipelines[index].type = ARM_BX;
 		else if ((pipelines[index].word & 0b111'00000'000000000000'0001'0000) == 0b000'00000'000000000000'0000'0000) pipelines[index].type = ARM_DataProc_ImmS;
 		else if ((pipelines[index].word & 0b111'00000'000000000000'1001'0000) == 0b000'00000'000000000000'0001'0000) pipelines[index].type = ARM_DataProc_RegS;
@@ -98,8 +94,7 @@ void Limeboy::AGB::ARM7TDMI::decode()
 		else if ((pipelines[index].word & 0b111'00000'000000000000'0000'0000) == 0b001'00000'000000000000'0000'0000) pipelines[index].type = ARM_DataProc_ImmV;
 		else if ((pipelines[index].word & 0b111'00000'000000000000'0000'0000) == 0b010'00000'000000000000'0000'0000) pipelines[index].type = ARM_LDR_STR_Imm;
 		else if ((pipelines[index].word & 0b111'00000'000000000000'0001'0000) == 0b011'00000'000000000000'0000'0000) pipelines[index].type = ARM_LDR_STR_Reg;
-		else if ((pipelines[index].word & 0b111'00000'000000000000'0000'0000) == 0b100'00000'000000000000'0000'0000)
-			pipelines[index].type = ARM_LDM_STM;
+		else if ((pipelines[index].word & 0b111'00000'000000000000'0000'0000) == 0b100'00000'000000000000'0000'0000) pipelines[index].type = ARM_LDM_STM;
 		else if ((pipelines[index].word & 0b111'00000'000000000000'0000'0000) == 0b101'00000'000000000000'0000'0000) pipelines[index].type = ARM_B_BL;
 		else if ((pipelines[index].word & 0b111'00000'000000000000'0000'0000) == 0b110'00000'000000000000'0000'0000) pipelines[index].type = ARM_STC_LDC;
 		else if ((pipelines[index].word & 0b111'10000'000000000000'0001'0000) == 0b111'00000'000000000000'0000'0000) pipelines[index].type = ARM_CDP;
@@ -180,6 +175,11 @@ void Limeboy::AGB::ARM7TDMI::execute()
 			arm_ldr_str(pipelines[index]);
 			break;
 
+		case ARM_LDRH_STRH:
+		case ARM_LDRSB_LDRSH:
+			arm_ldrh_strh_ldrsb_ldrsh(pipelines[index]);
+			break;
+
 		case ARM_DataProc_ImmS:
 		case ARM_DataProc_ImmV:
 		case ARM_DataProc_RegS:
@@ -189,6 +189,15 @@ void Limeboy::AGB::ARM7TDMI::execute()
 
 		case ARM_MRS:
 			arm_mrs(pipelines[index]);
+			break;
+
+		case ARM_MSR_Imm:
+		case ARM_MSR_Reg:
+			arm_msr(pipelines[index]);
+			break;
+
+		case ARM_LDM_STM:
+			arm_ldm_stm(pipelines[index]);
 			break;
 
 		// Coprocessor instructions not supported by GBA, take as NOP.

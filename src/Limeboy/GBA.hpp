@@ -38,6 +38,41 @@ namespace Limeboy
 				bool written;
 			};
 			std::vector<struct Transaction> transactions;
+			struct Unpredictable
+			{
+				bool R[16];
+				bool R8_fiq, R9_fiq, R10_fiq, R11_fiq, R12_fiq, R13_fiq, R14_fiq, SPSR_fiq;
+				bool R13_svc, R14_svc, SPSR_svc;
+				bool R13_abt, R14_abt, SPSR_abt;
+				bool R13_irq, R14_irq, SPSR_irq;
+				bool R13_und, R14_und, SPSR_und;
+				bool CPSR;
+				Unpredictable()
+				{
+					R[0] = false;
+					R[1] = false;
+					R[2] = false;
+					R[3] = false;
+					R[4] = false;
+					R[5] = false;
+					R[6] = false;
+					R[7] = false;
+					R[8] = false;
+					R[9] = false;
+					R[10] = false;
+					R[11] = false;
+					R[12] = false;
+					R[13] = false;
+					R[14] = false;
+					R[15] = false;
+					R8_fiq = R9_fiq = R10_fiq = R11_fiq = R12_fiq = R13_fiq = R14_fiq = SPSR_fiq = false;
+					R13_svc = R14_svc = SPSR_svc = false;
+					R13_abt = R14_abt = SPSR_abt = false;
+					R13_irq = R14_irq = SPSR_irq = false;
+					R13_und = R14_und = SPSR_und = false;
+					CPSR = false;
+				}
+			} unpredictable;
 
 			enum A7TDMI_Regs
 			{
@@ -102,6 +137,7 @@ namespace Limeboy
 
 			uint32_t register_read(int index, int pc_offset = 0);
 			void register_set(int index, uint32_t value);
+			void register_unpredictable(int index);
 
 			ARM7TDMI()
 			{
@@ -181,7 +217,7 @@ namespace Limeboy
 				// THUMB_Branch_Uncond,
 				// THUMB_Branch_LongWithLink
 
-				ARM_MUL_MLA,
+				ARM_MUL_MLA = 2,
 				ARM_MULL_MLAL,
 				ARM_SWP,
 				ARM_LDRH_STRH,
@@ -203,7 +239,7 @@ namespace Limeboy
 				ARM_MCR_MRC,
 				ARM_SWI,
 
-				THUMB_ADD_SUB,
+				THUMB_ADD_SUB = 23,
 				THUMB_LSL_LSR_ASR_ROR,
 				THUMB_MOV_CMP_ADD_SUB,
 				THUMB_DataProc,
@@ -247,7 +283,7 @@ namespace Limeboy
 			};
 			struct Pipeline pipelines[3];
 
-			void arm_shift_reg(uint8_t opcode, uint32_t &value, bool &carry_out);
+			void arm_shift_reg(uint8_t opcode, uint8_t Rm, uint32_t &value, bool &carry_out);
 			void arm_bx(struct Pipeline &instr);
 			void arm_b_bl(struct Pipeline &instr);
 			void arm_mul_mla(struct Pipeline &instr);
@@ -256,7 +292,10 @@ namespace Limeboy
 			void arm_ldr_str(struct Pipeline &instr);
 			void arm_data_proc(struct Pipeline &instr);
 			void arm_mrs(struct Pipeline &instr);
+			void arm_msr(struct Pipeline &instr);
 			void arm_swi(struct Pipeline &instr);
+			void arm_ldrh_strh_ldrsb_ldrsh(struct Pipeline &instr);
+			void arm_ldm_stm(struct Pipeline &instr);
 
 			void fetch();
 			void decode();
@@ -344,9 +383,9 @@ namespace Limeboy
 				{
 					if (cpu.transactions[i].kind != 2)
 					{
-						if (addr == cpu.transactions[i].addr)
+						if ((addr & ~0x03) == cpu.transactions[i].addr)
 							return cpu.transactions[i].data;
-						else if (addr == cpu.transactions[i].base_addr)
+						else if ((addr & ~0x03) == cpu.transactions[i].base_addr)
 							return cpu.transactions[i].opcode;
 					}
 				}
@@ -361,29 +400,29 @@ namespace Limeboy
 					if (cpu.transactions[i].written) continue;
 					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr && (value == (cpu.transactions[i].data & 0xFF) || value == (cpu.transactions[i].data >> 24 & 0xFF))) {
 						cpu.transactions[i].written = true;
-						// printf("written %02X at %08X\n", value, addr);
+						printf("written %02X at %08X\n", value, addr);
 					}
 					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+1 && (value == (cpu.transactions[i].data >> 8 & 0xFF) || value == (cpu.transactions[i].data >> 16 & 0xFF))) {
 						cpu.transactions[i].written = true;
-						// printf("written %02X at %08X\n", value, addr);
+						printf("written %02X at %08X\n", value, addr);
 					}
 					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+2 && (value == (cpu.transactions[i].data >> 16 & 0xFF) || value == (cpu.transactions[i].data >> 8 & 0xFF))) {
 						cpu.transactions[i].written = true;
-						// printf("written %02X at %08X\n", value, addr);
+						printf("written %02X at %08X\n", value, addr);
 					}
 					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+3 && (value == (cpu.transactions[i].data >> 24 & 0xFF) || value == (cpu.transactions[i].data & 0xFF))) {
 						cpu.transactions[i].written = true;
-						// printf("written %02X at %08X\n", value, addr);
+						printf("written %02X at %08X\n", value, addr);
 					}
 					if (cpu.transactions[i].written) return;
 				}
 				// *************************************************
-				printf("warning: no match found, value=%01X addr=%04X\n", value, addr);
+				/*printf("warning: no match found, value=%01X addr=%04X\n", value, addr);
 				for (size_t i = 0; i < cpu.transactions.size(); i++)
 				{
 					if (cpu.transactions[i].kind == 2) printf("transaction %lld: value=%01X addr=%04X\n", i, cpu.transactions[i].data, cpu.transactions[i].addr);
 				}
-				printf("\n");
+				printf("\n");*/
 				// *************************************************
 
 				if (addr >= 0x00000000 && addr <= 0x00003FFF) BIOS[addr-0x00000000] = value;
@@ -403,23 +442,19 @@ namespace Limeboy
 				for (size_t i = 0; i < cpu.transactions.size(); i++)
 				{
 					if (cpu.transactions[i].written) continue;
-					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr && value == cpu.transactions[i].data) {
+					if (cpu.transactions[i].kind == 2 && (addr & ~0x01) == cpu.transactions[i].addr && value == cpu.transactions[i].data) {
 						cpu.transactions[i].written = true;
-						// printf("written %04X at %08X\n", value, addr);
-					}
-					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+2 && value == cpu.transactions[i].data) {
-						cpu.transactions[i].written = true;
-						// printf("written %04X at %08X\n", value, addr);
+						printf("written %04X at %08X\n", value, addr);
 					}
 					if (cpu.transactions[i].written) return;
 				}
 				// *************************************************
-				printf("warning: no match found, value=%02X addr=%04X\n", value, addr);
+				/*printf("warning: no match found, value=%02X addr=%04X\n", value, addr);
 				for (size_t i = 0; i < cpu.transactions.size(); i++)
 				{
 					if (cpu.transactions[i].kind == 2) printf("transaction %lld: value=%02X addr=%04X\n", i, cpu.transactions[i].data, cpu.transactions[i].addr);
 				}
-				printf("\n");
+				printf("\n");*/
 				// *************************************************
 
 				write8(addr, value & 0xFF);
@@ -430,19 +465,19 @@ namespace Limeboy
 				for (size_t i = 0; i < cpu.transactions.size(); i++)
 				{
 					if (cpu.transactions[i].written) continue;
-					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr && value == cpu.transactions[i].data) {
+					if (cpu.transactions[i].kind == 2 && (addr & ~0x03) == cpu.transactions[i].addr && value == cpu.transactions[i].data) {
 						cpu.transactions[i].written = true;
-						// printf("written %08X at %08X\n", value, addr);
+						printf("written %08X at %08X\n", value, addr);
 					}
 					if (cpu.transactions[i].written) return;
 				}
 				// *************************************************
-				printf("warning: no match found, value=%04X addr=%04X\n", value, addr);
+				/*printf("warning: no match found, value=%04X addr=%04X\n", value, addr);
 				for (size_t i = 0; i < cpu.transactions.size(); i++)
 				{
 					if (cpu.transactions[i].kind == 2) printf("transaction %lld: value=%04X addr=%04X\n", i, cpu.transactions[i].data, cpu.transactions[i].addr);
 				}
-				printf("\n");
+				printf("\n");*/
 				// *************************************************
 
 				write8(addr, value & 0xFF);
