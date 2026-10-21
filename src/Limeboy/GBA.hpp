@@ -181,41 +181,7 @@ namespace Limeboy
 			enum ARM7TDMI_Instr
 			{
 				ARM_Unknown = 0,
-				// ARM_DataProcessing_PSR,
-				// ARM_Multiply,
-				// ARM_MultiplyLong,
-				// ARM_SingleDataSwap,
-				// ARM_BranchExchange,
-				// ARM_HalfwordDataTransfer_RegOffset,
-				// ARM_HalfwordDataTransfer_ImmOffset,
-				// ARM_SingleDataTransfer,
-				// ARM_Undefined,
-				// ARM_BlockDataTransfer,
-				// ARM_Branch,
-				// ARM_Coproc_DataTransfer,
-				// ARM_Coproc_DataOperation,
-				// ARM_Coproc_RegTransfer,
-				// ARM_SoftwareInterrupt,
 				THUMB_Unknown,
-				// THUMB_MoveShiftedReg,
-				// THUMB_AddSub,
-				// THUMB_MoveCompareAddSub_Imm,
-				// THUMB_ALU,
-				// THUMB_HiRegOperation_BranchExchange,
-				// THUMB_Load_PCRelative,
-				// THUMB_LoadStore_RegOffset,
-				// THUMB_LoadStore_SignExByteHalfword,
-				// THUMB_LoadStore_ImmOffset,
-				// THUMB_LoadStore_Halfword,
-				// THUMB_LoadStore_SPRelative,
-				// THUMB_LoadAddress,
-				// THUMB_AddOffsetSP,
-				// THUMB_PushPopReg,
-				// THUMB_LoadStore_Multiple,
-				// THUMB_Branch_Cond,
-				// THUMB_SoftwareInterrupt,
-				// THUMB_Branch_Uncond,
-				// THUMB_Branch_LongWithLink
 
 				ARM_MUL_MLA = 2,
 				ARM_MULL_MLAL,
@@ -246,15 +212,15 @@ namespace Limeboy
 				THUMB_BX,
 				THUMB_ADD_CMP_MOV_HighReg,
 				THUMB_LDR_RelPC,
-				THUMB_LDRH_STRH_Reg,
-				THUMB_LDRSH_LDRSB_Reg,
+				THUMB_LDRH_STRH_Reg, // 30 TBD
+				THUMB_LDRSH_LDRSB_Reg, // 31 TBD
 				THUMB_LDR_STR_Reg,
 				THUMB_LDRB_STRB_Reg,
 				THUMB_LDR_STR_Imm,
 				THUMB_LDRB_STRB_Imm,
-				THUMB_LDRH_STRH_Imm,
+				THUMB_LDRH_STRH_Imm, // 36 TBD
 				THUMB_LDR_STR_RelSP,
-				THUMB_ADD_sp_pc,
+				THUMB_ADD_sp_pc, // 38 TBD
 				THUMB_ADD_SUB_sp,
 				THUMB_PUSH_POP,
 				THUMB_LDM_STM,
@@ -300,10 +266,20 @@ namespace Limeboy
 			void thumb_bx(struct Pipeline &instr);
 			void thumb_bcc(struct Pipeline &instr);
 			void thumb_b(struct Pipeline &instr);
+			void thumb_bl_blx(struct Pipeline &instr);
 			void thumb_swi(struct Pipeline &instr);
 			void thumb_ldr_relpc(struct Pipeline &instr);
 			void thumb_lsl_lsr_asr(struct Pipeline &instr);
 			void thumb_mov_cmp_add_sub(struct Pipeline &instr);
+			void thumb_ldr_str_reg(struct Pipeline &instr);
+			void thumb_ldr_str_imm(struct Pipeline &instr);
+			void thumb_add_sub(struct Pipeline &instr);
+			void thumb_push_pop(struct Pipeline &instr);
+			void thumb_add_sub_sp(struct Pipeline &instr);
+			void thumb_data_proc(struct Pipeline &instr);
+			void thumb_ldm_stm(struct Pipeline &instr);
+			void thumb_add_cmp_mov_hi(struct Pipeline &instr);
+			void thumb_ldr_str_sp(struct Pipeline &instr);
 
 			void fetch();
 			void decode();
@@ -408,30 +384,22 @@ namespace Limeboy
 					if (cpu.transactions[i].written) continue;
 					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr && (value == (cpu.transactions[i].data & 0xFF) || value == (cpu.transactions[i].data >> 24 & 0xFF))) {
 						cpu.transactions[i].written = true;
-						printf("written %02X at %08X\n", value, addr);
+						if (AGB::must_log) printf("written %02X at %08X\n", value, addr);
 					}
 					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+1 && (value == (cpu.transactions[i].data >> 8 & 0xFF) || value == (cpu.transactions[i].data >> 16 & 0xFF))) {
 						cpu.transactions[i].written = true;
-						printf("written %02X at %08X\n", value, addr);
+						if (AGB::must_log) printf("written %02X at %08X\n", value, addr);
 					}
 					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+2 && (value == (cpu.transactions[i].data >> 16 & 0xFF) || value == (cpu.transactions[i].data >> 8 & 0xFF))) {
 						cpu.transactions[i].written = true;
-						printf("written %02X at %08X\n", value, addr);
+						if (AGB::must_log) printf("written %02X at %08X\n", value, addr);
 					}
 					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+3 && (value == (cpu.transactions[i].data >> 24 & 0xFF) || value == (cpu.transactions[i].data & 0xFF))) {
 						cpu.transactions[i].written = true;
-						printf("written %02X at %08X\n", value, addr);
+						if (AGB::must_log) printf("written %02X at %08X\n", value, addr);
 					}
 					if (cpu.transactions[i].written) return;
 				}
-				// *************************************************
-				/*printf("warning: no match found, value=%01X addr=%04X\n", value, addr);
-				for (size_t i = 0; i < cpu.transactions.size(); i++)
-				{
-					if (cpu.transactions[i].kind == 2) printf("transaction %lld: value=%01X addr=%04X\n", i, cpu.transactions[i].data, cpu.transactions[i].addr);
-				}
-				printf("\n");*/
-				// *************************************************
 
 				if (addr >= 0x00000000 && addr <= 0x00003FFF) BIOS[addr-0x00000000] = value;
 				if (addr >= 0x02000000 && addr <= 0x02FFFFFF) EWRAM[(addr-0x02000000) % 0x40000] = value;
@@ -442,7 +410,7 @@ namespace Limeboy
 				if (addr >= 0x06000000 && addr <= 0x06FFFFFF) VRAM[(addr-0x06000000) % 0x18000] = value;
 				if (addr >= 0x07000000 && addr <= 0x07FFFFFF) OAM[(addr-0x07000000) % 0x400] = value;
 
-				if (addr >= 0x08000000 && addr <= 0x0DFFFFFF) FlashROM[(addr-0x08000000) % 0x2000000] = value;
+				// if (addr >= 0x08000000 && addr <= 0x0DFFFFFF) FlashROM[(addr-0x08000000) % 0x2000000] = value;
 				if (addr >= 0x0E000000 && addr <= 0x0E00FFFF) SRAM[addr-0x0E000000] = value;
 			}
 			static void write16(uint32_t addr, uint16_t value)
@@ -452,18 +420,10 @@ namespace Limeboy
 					if (cpu.transactions[i].written) continue;
 					if (cpu.transactions[i].kind == 2 && (addr & ~0x01) == cpu.transactions[i].addr && value == cpu.transactions[i].data) {
 						cpu.transactions[i].written = true;
-						printf("written %04X at %08X\n", value, addr);
+						if (AGB::must_log) printf("written %04X at %08X\n", value, addr);
 					}
 					if (cpu.transactions[i].written) return;
 				}
-				// *************************************************
-				/*printf("warning: no match found, value=%02X addr=%04X\n", value, addr);
-				for (size_t i = 0; i < cpu.transactions.size(); i++)
-				{
-					if (cpu.transactions[i].kind == 2) printf("transaction %lld: value=%02X addr=%04X\n", i, cpu.transactions[i].data, cpu.transactions[i].addr);
-				}
-				printf("\n");*/
-				// *************************************************
 
 				write8(addr, value & 0xFF);
 				write8(addr+1, value >> 8 & 0xFF);
@@ -475,18 +435,10 @@ namespace Limeboy
 					if (cpu.transactions[i].written) continue;
 					if (cpu.transactions[i].kind == 2 && (addr & ~0x03) == cpu.transactions[i].addr && value == cpu.transactions[i].data) {
 						cpu.transactions[i].written = true;
-						printf("written %08X at %08X\n", value, addr);
+						if (AGB::must_log) printf("written %08X at %08X\n", value, addr);
 					}
 					if (cpu.transactions[i].written) return;
 				}
-				// *************************************************
-				/*printf("warning: no match found, value=%04X addr=%04X\n", value, addr);
-				for (size_t i = 0; i < cpu.transactions.size(); i++)
-				{
-					if (cpu.transactions[i].kind == 2) printf("transaction %lld: value=%04X addr=%04X\n", i, cpu.transactions[i].data, cpu.transactions[i].addr);
-				}
-				printf("\n");*/
-				// *************************************************
 
 				write8(addr, value & 0xFF);
 				write8(addr+1, value >> 8 & 0xFF);
@@ -499,14 +451,18 @@ namespace Limeboy
 		AGB()
 		{
 		}
+		static inline bool must_log = false;
 
 		void reset()
 		{
-			// cpu = ARM7TDMI();
+			cpu = ARM7TDMI();
 			cpu.reset();
+			cpu.register_set(ARM7TDMI::PC, 0x08000000);
 		}
 
 		uint32_t lcd[240*160];
+		size_t cycle_current;
+
 		void step()
 		{
 			if (cpu.cycles && cpu.cycles--) return;
@@ -522,13 +478,42 @@ namespace Limeboy
 				cpu.pipeline_next_fetch = (cpu.pipeline_next_fetch + 1) % 3;
 				cpu.R[15] += (cpu.CPSR & ARM7TDMI::fT) ? 2 : 4;
 			}
+
+			// **********************
+			bus.write16(0x04000130, 0xFFFF);
+
+			#define IO_DISPSTAT             0x0000004
+			#define IO_VCOUNT               0x0000006
+
+			#define CYCLES_HDRAW            960
+			#define CYCLES_HBLANK           272
+			#define CYCLES_SCANLINE         (CYCLES_HDRAW + CYCLES_HBLANK)
+			#define CYCLES_VDRAW            160*CYCLES_SCANLINE
+			#define CYCLES_VBLANK           68*CYCLES_SCANLINE
+			#define MAX_SCANLINE            228
+			#define CPU_CYCLES_PER_FRAME    (280896)
+
+			uint32_t cycles_current_scanline = (cycle_current / CYCLES_SCANLINE);
+			bus.write16(IO_VCOUNT, cycles_current_scanline % MAX_SCANLINE);
+
+			bus.write16(IO_DISPSTAT, 0xFFFC); // Clear last 2 bits
+
+			// These 2 conditions update the internal registers for completed scanlines.
+
+			if (cycle_current > CYCLES_VDRAW && cycle_current <= CYCLES_VBLANK) {
+				bus.write16(IO_DISPSTAT, bus.read16(IO_DISPSTAT) | 1); // Set bit 0
+			}
+
+			if (cycles_current_scanline > CYCLES_HDRAW && cycles_current_scanline <= CYCLES_HBLANK) {
+				bus.write16(IO_DISPSTAT, bus.read16(IO_DISPSTAT) | 2); // Set bit 1
+			}
+			cycle_current = (cycle_current + 1) % CPU_CYCLES_PER_FRAME;
 		}
 
 		void run_frame()
 		{
-			for (int i = 0; i < 280898; i++)
+			for (int i = 0; i < 280896; i++)
 			{
-				bus.write16(0x04000130, 0xFFFF);
 				step();
 			}
 
@@ -568,7 +553,7 @@ namespace Limeboy
 				else
 				{
 					rom.read((char*)&bus.FlashROM[0], size);
-					// cpu.regSet(ARM7TDMI::PC, 0x08000000);
+					// cpu.register_set(ARM7TDMI::PC, 0x08000000);
 				}
 
 				rom.close();

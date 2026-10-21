@@ -25,7 +25,8 @@ target_sources(${PROJECT_NAME} PRIVATE
 	src/Limeboy/gb/MMU.cpp
 	src/Limeboy/gb/PPU.cpp
 	src/Limeboy/gba/ARM7TDMI.cpp
-	src/Limeboy/gba/ARM7TDMI_instr.cpp
+	src/Limeboy/gba/ARM7TDMI_instr_arm.cpp
+	src/Limeboy/gba/ARM7TDMI_instr_thumb.cpp
 )
 
 # Platform build specific

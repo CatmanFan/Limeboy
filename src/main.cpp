@@ -147,8 +147,8 @@
 					fStream.read((char*)&word[0], 4); \
 					VARIABLE = ((unsigned char)word[3] << 24) | ((unsigned char)word[2] << 16) | ((unsigned char)word[1] << 8) | (unsigned char)word[0]; \
 				}
-				#define MAX_FULL_RESULTS 1405
-				// #define NUM_RESULTS 25 /* 50000 */
+				#define MAX_FULL_RESULTS 14554
+				#define NUM_RESULTS 10 /* 50000 */
 
 				READ_WORD(checksum, 0)
 				if (checksum != 0xD33DBAE0) continue;
@@ -157,6 +157,7 @@
 				#ifdef NUM_RESULTS
 				if (NUM_RESULTS < tests) tests = NUM_RESULTS;
 				#endif
+				gba.must_log = tests <= MAX_FULL_RESULTS;
 
 				int ptr = 0x08;
 				for (size_t test = 0; test < tests; test++)
@@ -497,8 +498,8 @@ int main(int argc, char** argv)
 
 		if (access(argv[2], F_OK) == 0)
 			gba.load_file(0x00000000, argv[2]);
-		else
-			gba.cpu.register_set(Limeboy::AGB::ARM7TDMI::PC, 0x08000000);
+
+		gba.cpu.register_set(Limeboy::AGB::ARM7TDMI::PC, 0x08000000);
 
 	#else // DMG/CGB_MODE
 
@@ -529,7 +530,7 @@ int main(int argc, char** argv)
 
 	#ifdef USE_IMGUI
 		SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER);
-		window = SDL_CreateWindow("Limeboy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 480, SDL_WINDOW_RESIZABLE);
+		window = SDL_CreateWindow("Limeboy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1000, 563, SDL_WINDOW_RESIZABLE);
 		renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_ACCELERATED);
 		Init_ImGui();
 
@@ -570,7 +571,11 @@ int main(int argc, char** argv)
 					{
 					#ifdef AGB_MODE
 
-						gba.step();
+						while (1) { if (gba.cpu.cycles == 0) { gba.step(); break; } else { gba.step(); } }
+
+						#ifdef USE_IMGUI
+						SDL_UpdateTexture(framebuffer, NULL, &gba.lcd[0], 240*sizeof(uint32_t));
+						#endif
 
 					#else // DMG/CGB_MODE
 
@@ -604,6 +609,7 @@ int main(int argc, char** argv)
 		#ifndef USE_SINGLE_STEP_TESTS
 			#ifdef AGB_MODE
 				static bool active = false;
+				gba.must_log = !active;
 
 				if (active)
 				{
@@ -651,6 +657,7 @@ int main(int argc, char** argv)
 					static MemoryEditor mem_editor;
 					mem_editor.DrawWindow("Memory Editor (BIOS)", gba.bus.BIOS, 0x4000);
 					mem_editor.DrawWindow("Memory Editor (Flash ROM)", gba.bus.FlashROM, 0x2000000);
+					mem_editor.DrawWindow("Memory Editor (EWRAM)", gba.bus.EWRAM, 0x40000);
 
 					ImGui::Text("R0:   %08X   R1:  %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R0), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R1));
 					ImGui::Text("R2:   %08X   R3:  %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R2), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R3));
@@ -701,7 +708,8 @@ int main(int argc, char** argv)
 				{
 					#ifdef AGB_MODE
 
-						gba.step();
+						while (1) { if (gba.cpu.cycles == 0) { gba.step(); break; } else { gba.step(); } }
+						SDL_UpdateTexture(framebuffer, NULL, &gba.lcd[0], 240*sizeof(uint32_t));
 
 					#else // DMG/CGB_MODE
 
@@ -715,7 +723,11 @@ int main(int argc, char** argv)
 				{
 					#ifdef AGB_MODE
 
-						gba.run_frame();
+						gba.must_log = false;
+						while (!(gba.cpu.R[0] & 0x02000000) || gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R14) != 0x08000145) { gba.step(); }
+						// gba.run_frame();
+						gba.must_log = active;
+						SDL_UpdateTexture(framebuffer, NULL, &gba.lcd[0], 240*sizeof(uint32_t));
 
 					#else // DMG/CGB_MODE
 
