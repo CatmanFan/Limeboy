@@ -11,7 +11,7 @@
 #define USE_IMGUI
 #define AGB_MODE
 #ifdef AGB_MODE
-	#define USE_SINGLE_STEP_TESTS
+	// #define USE_SINGLE_STEP_TESTS
 #else
 	// #define USE_SINGLE_STEP_TESTS
 #endif
@@ -148,7 +148,7 @@
 					VARIABLE = ((unsigned char)word[3] << 24) | ((unsigned char)word[2] << 16) | ((unsigned char)word[1] << 8) | (unsigned char)word[0]; \
 				}
 				#define MAX_FULL_RESULTS 14554
-				#define NUM_RESULTS 10 /* 50000 */
+				// #define NUM_RESULTS 100 /* 50000 */
 
 				READ_WORD(checksum, 0)
 				if (checksum != 0xD33DBAE0) continue;
@@ -499,7 +499,7 @@ int main(int argc, char** argv)
 		if (access(argv[2], F_OK) == 0)
 			gba.load_file(0x00000000, argv[2]);
 
-		gba.cpu.register_set(Limeboy::AGB::ARM7TDMI::PC, 0x08000000);
+		gba.reset();
 
 	#else // DMG/CGB_MODE
 
@@ -574,7 +574,7 @@ int main(int argc, char** argv)
 						while (1) { if (gba.cpu.cycles == 0) { gba.step(); break; } else { gba.step(); } }
 
 						#ifdef USE_IMGUI
-						SDL_UpdateTexture(framebuffer, NULL, &gba.lcd[0], 240*sizeof(uint32_t));
+						SDL_UpdateTexture(framebuffer, NULL, gba.get_video(), 240*sizeof(uint32_t));
 						#endif
 
 					#else // DMG/CGB_MODE
@@ -616,7 +616,7 @@ int main(int argc, char** argv)
 					gba.run_frame();
 
 					#ifdef USE_IMGUI
-					SDL_UpdateTexture(framebuffer, NULL, &gba.lcd[0], 240*sizeof(uint32_t));
+					SDL_UpdateTexture(framebuffer, NULL, gba.get_video(), 240*sizeof(uint32_t));
 					#endif
 				}
 			#else // DMG/CGB_MODE
@@ -709,7 +709,7 @@ int main(int argc, char** argv)
 					#ifdef AGB_MODE
 
 						while (1) { if (gba.cpu.cycles == 0) { gba.step(); break; } else { gba.step(); } }
-						SDL_UpdateTexture(framebuffer, NULL, &gba.lcd[0], 240*sizeof(uint32_t));
+						SDL_UpdateTexture(framebuffer, NULL, gba.get_video(), 240*sizeof(uint32_t));
 
 					#else // DMG/CGB_MODE
 
@@ -724,10 +724,9 @@ int main(int argc, char** argv)
 					#ifdef AGB_MODE
 
 						gba.must_log = false;
-						while (!(gba.cpu.R[0] & 0x02000000) || gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R14) != 0x08000145) { gba.step(); }
-						// gba.run_frame();
+						gba.run_frame();
 						gba.must_log = active;
-						SDL_UpdateTexture(framebuffer, NULL, &gba.lcd[0], 240*sizeof(uint32_t));
+						SDL_UpdateTexture(framebuffer, NULL, gba.get_video(), 240*sizeof(uint32_t));
 
 					#else // DMG/CGB_MODE
 

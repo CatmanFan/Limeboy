@@ -30,23 +30,18 @@ void Limeboy::AGB::ARM7TDMI::decode()
 		else if ((pipelines[index].word & 0b11111111'00000000) == 0b01000111'00000000) pipelines[index].type = THUMB_BX;
 		else if ((pipelines[index].word & 0b11111100'00000000) == 0b01000100'00000000) pipelines[index].type = THUMB_ADD_CMP_MOV_HighReg;
 		else if ((pipelines[index].word & 0b11111000'00000000) == 0b01001000'00000000) pipelines[index].type = THUMB_LDR_RelPC;
-		else if ((pipelines[index].word & 0b11110110'00000000) == 0b01010010'00000000)
-			pipelines[index].type = THUMB_LDRH_STRH_Reg;
-		else if ((pipelines[index].word & 0b11110110'00000000) == 0b01010110'00000000)
-			pipelines[index].type = THUMB_LDRSH_LDRSB_Reg;
+		else if ((pipelines[index].word & 0b11110110'00000000) == 0b01010010'00000000) pipelines[index].type = THUMB_LDRH_STRH_Reg;
+		else if ((pipelines[index].word & 0b11110110'00000000) == 0b01010110'00000000) pipelines[index].type = THUMB_LDRSH_LDRSB_Reg;
 		else if ((pipelines[index].word & 0b11110110'00000000) == 0b01010000'00000000) pipelines[index].type = THUMB_LDR_STR_Reg;
 		else if ((pipelines[index].word & 0b11110110'00000000) == 0b01010100'00000000) pipelines[index].type = THUMB_LDRB_STRB_Reg;
 		else if ((pipelines[index].word & 0b11110000'00000000) == 0b01100000'00000000) pipelines[index].type = THUMB_LDR_STR_Imm;
 		else if ((pipelines[index].word & 0b11110000'00000000) == 0b01110000'00000000) pipelines[index].type = THUMB_LDRB_STRB_Imm;
-		else if ((pipelines[index].word & 0b11110000'00000000) == 0b10000000'00000000)
-			pipelines[index].type = THUMB_LDRH_STRH_Imm;
+		else if ((pipelines[index].word & 0b11110000'00000000) == 0b10000000'00000000) pipelines[index].type = THUMB_LDRH_STRH_Imm;
 		else if ((pipelines[index].word & 0b11110000'00000000) == 0b10010000'00000000) pipelines[index].type = THUMB_LDR_STR_RelSP;
-		else if ((pipelines[index].word & 0b11110000'00000000) == 0b10100000'00000000)
-			pipelines[index].type = THUMB_ADD_sp_pc;
+		else if ((pipelines[index].word & 0b11110000'00000000) == 0b10100000'00000000) pipelines[index].type = THUMB_ADD_sp_pc;
 		else if ((pipelines[index].word & 0b11111111'00000000) == 0b10110000'00000000) pipelines[index].type = THUMB_ADD_SUB_sp;
 		else if ((pipelines[index].word & 0b11110110'00000000) == 0b10110100'00000000) pipelines[index].type = THUMB_PUSH_POP;
-		else if ((pipelines[index].word & 0b11110000'00000000) == 0b11000000'00000000)
-			pipelines[index].type = THUMB_LDM_STM;
+		else if ((pipelines[index].word & 0b11110000'00000000) == 0b11000000'00000000) pipelines[index].type = THUMB_LDM_STM;
 		else if ((pipelines[index].word & 0b11111111'00000000) == 0b11011111'00000000) pipelines[index].type = THUMB_SWI;
 		else if ((pipelines[index].word & 0b11111111'00000000) == 0b11011110'00000000) pipelines[index].type = THUMB_Bcc_Undef;
 		else if ((pipelines[index].word & 0b11110000'00000000) == 0b11010000'00000000) pipelines[index].type = THUMB_Bcc_Cond;
@@ -170,6 +165,10 @@ void Limeboy::AGB::ARM7TDMI::execute()
 		case THUMB_LDM_STM: thumb_ldm_stm(pipelines[index]); break;
 		case THUMB_ADD_CMP_MOV_HighReg: thumb_add_cmp_mov_hi(pipelines[index]); break;
 		case THUMB_LDR_STR_RelSP: thumb_ldr_str_sp(pipelines[index]); break;
+		case THUMB_ADD_sp_pc: thumb_add_sp_or_pc(pipelines[index]); break;
+		case THUMB_LDRH_STRH_Reg:
+		case THUMB_LDRSH_LDRSB_Reg: thumb_ldrh_strh_ldrsh_ldrsb_reg(pipelines[index]); break;
+		case THUMB_LDRH_STRH_Imm: thumb_ldrh_strh_imm(pipelines[index]); break;
 
 		// Coprocessor instructions not supported by GBA, take as NOP.
 		case ARM_CDP:

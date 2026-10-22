@@ -855,7 +855,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_add_cmp_mov_hi(struct Pipeline &instr)
 void Limeboy::AGB::ARM7TDMI::thumb_ldr_str_sp(struct Pipeline &instr)
 {
 	uint8_t Rd = instr.halfword >> 8 & 7;
-	uint32_t Word8 = (instr.halfword & 0xFF << 2);
+	uint32_t Word8 = (instr.halfword & 0xFF) << 2;
 	uint32_t address = register_read(SP) + Word8;
 	bool L = instr.halfword >> 11 & 1;
 
@@ -869,5 +869,76 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldr_str_sp(struct Pipeline &instr)
 	{
 		CPU_LOG(AGB::must_log, instr.addr, "STR R%d,[SP,#%d]", Rd, Word8);
 		AGB::bus.write32(address, R[Rd]); // must be word aligned !(0b11), otherwise unpredictable
+	}
+}
+
+void Limeboy::AGB::ARM7TDMI::thumb_add_sp_or_pc(struct Pipeline &instr)
+{
+	uint32_t Word8 = (instr.halfword & 0xFF) << 2;
+	uint8_t Rd = instr.halfword >> 8 & 7;
+	bool is_SP = instr.halfword >> 11 & 1;
+
+	CPU_LOG(AGB::must_log, instr.addr, "ADD R%d,%s,#%d", Rd, is_SP ? "SP" : "PC", Word8);
+	R[Rd] = (is_SP ? register_read(SP) : (register_read(PC) & 0xFFFFFFFC)) + Word8;
+}
+
+void Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_ldrsh_ldrsb_reg(struct Pipeline &instr)
+{
+	uint8_t Rd = instr.halfword & 7;
+	uint8_t Rb = instr.halfword >> 3 & 7;
+	uint8_t Ro = instr.halfword >> 6 & 7;
+	bool S = instr.halfword >> 10 & 1;
+	bool H = instr.halfword >> 11 & 1;
+	uint32_t address = R[Rb] + R[Ro];
+
+	if (!S && !H)
+	{
+		CPU_LOG(AGB::must_log, instr.addr, "STRH R%d,[R%d,R%d]", Rd, Rb, Ro);
+		AGB::bus.write16(address, R[Rd] & 0xFFFF); // must be word aligned !(0b11), otherwise unpredictable
+	}
+
+	else if (!S && H)
+	{
+		CPU_LOG(AGB::must_log, instr.addr, "LDRH R%d,[R%d,R%d]", Rd, Rb, Ro);
+		if (address & 1) unpredictable.R[Rd] = true;
+		R[Rd] = AGB::bus.read16(address);
+	}
+
+	else if (S && !H)
+	{
+		CPU_LOG(AGB::must_log, instr.addr, "LDRSB R%d,[R%d,R%d]", Rd, Rb, Ro);
+		R[Rd] = AGB::bus.read8(address);
+		if (R[Rd] & 0x80) R[Rd] |= 0xFFFFFF00;
+	}
+
+	else
+	{
+		CPU_LOG(AGB::must_log, instr.addr, "LDRSH R%d,[R%d,R%d]", Rd, Rb, Ro);
+		if (address & 1) unpredictable.R[Rd] = true;
+		R[Rd] = AGB::bus.read16(address);
+		if (R[Rd] & 0x8000) R[Rd] |= 0xFFFF0000;
+	}
+}
+
+void Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_imm(struct Pipeline &instr)
+{
+	uint8_t Rd = instr.halfword & 7;
+	uint8_t Rb = instr.halfword >> 3 & 7;
+	uint32_t Offset5 = instr.halfword >> 6 & 0x1F;
+	bool L = instr.halfword >> 11 & 1;
+	Offset5 *= 2;
+	uint32_t address = R[Rb] + Offset5;
+
+	if (L)
+	{
+		CPU_LOG(AGB::must_log, instr.addr, "LDRH R%d,[R%d,#%d]", Rd, Rb, Offset5);
+		if (address & 1) unpredictable.R[Rd] = true;
+		R[Rd] = AGB::bus.read16(address);
+	}
+
+	else
+	{
+		CPU_LOG(AGB::must_log, instr.addr, "STRH R%d,[R%d,#%d]", Rd, Rb, Offset5);
+		AGB::bus.write16(address, R[Rd] & 0xFFFF); // must be word aligned !(0b11), otherwise unpredictable
 	}
 }

@@ -212,15 +212,15 @@ namespace Limeboy
 				THUMB_BX,
 				THUMB_ADD_CMP_MOV_HighReg,
 				THUMB_LDR_RelPC,
-				THUMB_LDRH_STRH_Reg, // 30 TBD
-				THUMB_LDRSH_LDRSB_Reg, // 31 TBD
+				THUMB_LDRH_STRH_Reg,
+				THUMB_LDRSH_LDRSB_Reg,
 				THUMB_LDR_STR_Reg,
 				THUMB_LDRB_STRB_Reg,
 				THUMB_LDR_STR_Imm,
 				THUMB_LDRB_STRB_Imm,
-				THUMB_LDRH_STRH_Imm, // 36 TBD
+				THUMB_LDRH_STRH_Imm,
 				THUMB_LDR_STR_RelSP,
-				THUMB_ADD_sp_pc, // 38 TBD
+				THUMB_ADD_sp_pc,
 				THUMB_ADD_SUB_sp,
 				THUMB_PUSH_POP,
 				THUMB_LDM_STM,
@@ -280,6 +280,9 @@ namespace Limeboy
 			void thumb_ldm_stm(struct Pipeline &instr);
 			void thumb_add_cmp_mov_hi(struct Pipeline &instr);
 			void thumb_ldr_str_sp(struct Pipeline &instr);
+			void thumb_add_sp_or_pc(struct Pipeline &instr);
+			void thumb_ldrh_strh_ldrsh_ldrsb_reg(struct Pipeline &instr);
+			void thumb_ldrh_strh_imm(struct Pipeline &instr);
 
 			void fetch();
 			void decode();
@@ -291,6 +294,22 @@ namespace Limeboy
 				pipelines[0] = { 0 };
 				pipelines[1] = { 0 };
 				pipelines[2] = { 0 };
+			}
+			void step()
+			{
+				if (cycles && cycles--) return;
+
+				fetch(); // stage 1
+				decode(); // stage 2
+				execute(); // stage 3
+
+				if (pipeline_needs_flush)
+					flush_pipeline();
+				else
+				{
+					pipeline_next_fetch = (pipeline_next_fetch + 1) % 3;
+					R[15] += (CPSR & fT) ? 2 : 4;
+				}
 			}
 		} cpu;
 
@@ -335,18 +354,41 @@ namespace Limeboy
 					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].addr+3) return cpu.transactions[i].data >> 24 & 0xFF;
 				}
 
-				if (addr >= 0x00000000 && addr <= 0x00003FFF) return BIOS[addr-0x00000000];
-				if (addr >= 0x02000000 && addr <= 0x02FFFFFF) return EWRAM[(addr-0x02000000) % 0x40000];
-				if (addr >= 0x03000000 && addr <= 0x03FFFFFF) return IWRAM[(addr-0x03000000) % 0x8000];
-				if (addr >= 0x04000000 && addr <= 0x040003FF) return IO[addr-0x04000000];
-
-				if (addr >= 0x05000000 && addr <= 0x05FFFFFF) return PalRAM[(addr-0x05000000) % 0x400];
-				if (addr >= 0x06000000 && addr <= 0x06FFFFFF) return VRAM[(addr-0x06000000) % 0x18000];
-				if (addr >= 0x07000000 && addr <= 0x07FFFFFF) return OAM[(addr-0x07000000) % 0x400];
-
-				if (addr >= 0x08000000 && addr <= 0x0DFFFFFF) return FlashROM[(addr-0x08000000) % 0x2000000];
-				if (addr >= 0x0E000000 && addr <= 0x0E00FFFF) return SRAM[addr-0x0E000000];
-				return 0;
+				switch (addr & 0xFF000000)
+				{
+					case 0x00000000:
+						addr &= 0x3FFF;
+						return BIOS[addr];
+					case 0x02000000:
+						addr &= 0x3FFFF;
+						return EWRAM[addr];
+					case 0x03000000:
+						addr &= 0x7FFF;
+						return IWRAM[addr];
+					case 0x04000000:
+						addr &= 0x3FF;
+						return IO[addr];
+					case 0x05000000:
+						addr &= 0x3FF;
+						return PalRAM[addr];
+					case 0x06000000:
+						addr &= 0x17FFF;
+						return VRAM[addr];
+					case 0x07000000:
+						addr &= 0x3FF;
+						return OAM[addr];
+					case 0x08000000:
+					case 0x09000000:
+					case 0x0A000000:
+					case 0x0B000000:
+					case 0x0C000000:
+					case 0x0D000000:
+						addr &= 0x1FFFFFF;
+						return FlashROM[addr];
+					default:
+						if (addr >= 0x0E000000 && addr <= 0x0E00FFFF) return SRAM[addr-0x0E000000];
+						return 0;
+				}
 			}
 			static uint16_t read16(uint32_t addr)
 			{
@@ -401,17 +443,49 @@ namespace Limeboy
 					if (cpu.transactions[i].written) return;
 				}
 
-				if (addr >= 0x00000000 && addr <= 0x00003FFF) BIOS[addr-0x00000000] = value;
-				if (addr >= 0x02000000 && addr <= 0x02FFFFFF) EWRAM[(addr-0x02000000) % 0x40000] = value;
-				if (addr >= 0x03000000 && addr <= 0x03FFFFFF) IWRAM[(addr-0x03000000) % 0x8000] = value;
-				if (addr >= 0x04000000 && addr <= 0x040003FF) IO[addr-0x04000000] = value;
-
-				if (addr >= 0x05000000 && addr <= 0x05FFFFFF) PalRAM[(addr-0x05000000) % 0x400] = value;
-				if (addr >= 0x06000000 && addr <= 0x06FFFFFF) VRAM[(addr-0x06000000) % 0x18000] = value;
-				if (addr >= 0x07000000 && addr <= 0x07FFFFFF) OAM[(addr-0x07000000) % 0x400] = value;
-
-				// if (addr >= 0x08000000 && addr <= 0x0DFFFFFF) FlashROM[(addr-0x08000000) % 0x2000000] = value;
-				if (addr >= 0x0E000000 && addr <= 0x0E00FFFF) SRAM[addr-0x0E000000] = value;
+				switch (addr & 0xFF000000)
+				{
+					case 0x00000000:
+						addr &= 0x3FFF;
+						BIOS[addr] = value;
+						break;
+					case 0x02000000:
+						addr &= 0x3FFFF;
+						EWRAM[addr] = value;
+						break;
+					case 0x03000000:
+						addr &= 0x7FFF;
+						IWRAM[addr] = value;
+						break;
+					case 0x04000000:
+						addr &= 0x3FF;
+						IO[addr] = value;
+						break;
+					case 0x05000000:
+						addr &= 0x3FF;
+						PalRAM[addr] = value;
+						break;
+					case 0x06000000:
+						addr &= 0x17FFF;
+						VRAM[addr] = value;
+						break;
+					case 0x07000000:
+						addr &= 0x3FF;
+						OAM[addr] = value;
+						break;
+					/*case 0x08000000:
+					case 0x09000000:
+					case 0x0A000000:
+					case 0x0B000000:
+					case 0x0C000000:
+					case 0x0D000000:
+						addr &= 0x1FFFFFF;
+						FlashROM[addr] = value;
+						break;*/
+					default:
+						if (addr >= 0x0E000000 && addr <= 0x0E00FFFF) SRAM[addr-0x0E000000] = value;
+						break;
+				}
 			}
 			static void write16(uint32_t addr, uint16_t value)
 			{
@@ -447,6 +521,20 @@ namespace Limeboy
 			}
 		} bus;
 
+		static inline struct PPU
+		{
+			uint32_t lcd[240*160];
+
+			PPU()
+			{
+				memset(lcd, 0x000000FF, sizeof(lcd));
+			}
+
+			void step();
+		} ppu;
+
+		uint32_t *get_video() { return ppu.lcd; }
+
 		/** Main **/
 		AGB()
 		{
@@ -460,82 +548,17 @@ namespace Limeboy
 			cpu.register_set(ARM7TDMI::PC, 0x08000000);
 		}
 
-		uint32_t lcd[240*160];
-		size_t cycle_current;
-
 		void step()
 		{
-			if (cpu.cycles && cpu.cycles--) return;
-
-			cpu.fetch();
-			cpu.decode();
-			cpu.execute();
-
-			if (cpu.pipeline_needs_flush)
-				cpu.flush_pipeline();
-			else
-			{
-				cpu.pipeline_next_fetch = (cpu.pipeline_next_fetch + 1) % 3;
-				cpu.R[15] += (cpu.CPSR & ARM7TDMI::fT) ? 2 : 4;
-			}
-
-			// **********************
-			bus.write16(0x04000130, 0xFFFF);
-
-			#define IO_DISPSTAT             0x0000004
-			#define IO_VCOUNT               0x0000006
-
-			#define CYCLES_HDRAW            960
-			#define CYCLES_HBLANK           272
-			#define CYCLES_SCANLINE         (CYCLES_HDRAW + CYCLES_HBLANK)
-			#define CYCLES_VDRAW            160*CYCLES_SCANLINE
-			#define CYCLES_VBLANK           68*CYCLES_SCANLINE
-			#define MAX_SCANLINE            228
-			#define CPU_CYCLES_PER_FRAME    (280896)
-
-			uint32_t cycles_current_scanline = (cycle_current / CYCLES_SCANLINE);
-			bus.write16(IO_VCOUNT, cycles_current_scanline % MAX_SCANLINE);
-
-			bus.write16(IO_DISPSTAT, 0xFFFC); // Clear last 2 bits
-
-			// These 2 conditions update the internal registers for completed scanlines.
-
-			if (cycle_current > CYCLES_VDRAW && cycle_current <= CYCLES_VBLANK) {
-				bus.write16(IO_DISPSTAT, bus.read16(IO_DISPSTAT) | 1); // Set bit 0
-			}
-
-			if (cycles_current_scanline > CYCLES_HDRAW && cycles_current_scanline <= CYCLES_HBLANK) {
-				bus.write16(IO_DISPSTAT, bus.read16(IO_DISPSTAT) | 2); // Set bit 1
-			}
-			cycle_current = (cycle_current + 1) % CPU_CYCLES_PER_FRAME;
+			// bus.write16(0x04000130, 0xFFFF);
+			cpu.step();
+			ppu.step();
 		}
 
 		void run_frame()
 		{
-			for (int i = 0; i < 280896; i++)
-			{
+			for (int i = 0; i < 280896; i++) {
 				step();
-			}
-
-			// Update PPU, assume Mode4
-			uint8_t DISPCNT = bus.read8(0x04000000);
-			switch (DISPCNT & 0b111)
-			{
-				case 3:
-					break;
-				case 4:
-					for (int y = 0; y < 160; y++)
-					{
-						for (int x = 0; x < 240; x++)
-						{
-							uint16_t palette_entry = bus.read16(0x05000000 + bus.read8(((DISPCNT & 0x10) ? 0x0600A000 : 0x06000000) + y*240 + x));
-							uint8_t r = ((palette_entry & 0b11111) * 255) / 31;
-							uint8_t g = ((palette_entry >> 5 & 0b11111) * 255) / 31;
-							uint8_t b = ((palette_entry >> 10 & 0b11111) * 255) / 31;
-							lcd[y*240+x] = (r << 24) | (g << 16) | (b << 8) | 0xFF;
-						}
-					}
-					break;
 			}
 		}
 
