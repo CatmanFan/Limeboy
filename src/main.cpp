@@ -755,7 +755,7 @@ int main(int argc, char** argv)
 				#ifdef AGB_MODE
 					ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(240, 160));
 				#else // DMG/CGB_MODE
-					ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(160, 144));
+					ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(160*2, 144*2));
 				#endif
 				ImGui::End();
 			#endif

@@ -91,7 +91,6 @@ void DMG::MMU::write8(uint16_t addr, uint8_t value)
 		case 0xFF40:
 			// printf("LCDC write %02X\n", value);
 			memory[addr] = value;
-			if (!(value & 0b00100000)) DMG::ppu.y_condition = false;
 			break;
 
 		case 0xFF04: // Timer DIV

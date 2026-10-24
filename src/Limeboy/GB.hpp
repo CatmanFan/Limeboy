@@ -8,6 +8,8 @@
 #include <deque>
 #include <functional>
 #include <cmath>
+#include <algorithm>
+#include <array>
 
 namespace Limeboy
 {
@@ -56,12 +58,36 @@ namespace Limeboy
 		{
 			struct
 			{
-				size_t stalled;
 				int current;
-				int max;
+				int stall;
+				int line_end = 456;
 			} LX;
+			struct
+			{
+				uint8_t line;
+				bool line_drawn;
+				bool y_cond;
+			} window_status;
+
+			struct Object
+			{
+				bool visible;
+				uint8_t obj_id;
+
+				int x;
+				int y;
+
+				uint8_t tile_index;
+				bool flip_x;
+				bool flip_y;
+				uint8_t obp;
+				bool vram_bank; /// CGB Mode only
+				bool priority;
+			};
+			std::array<struct Object, 10> objs;
+			void update_objs();
+
 			int render_dot;
-			bool y_condition;
 			bool stat_line;
 
 			// TO-DO: FIFO?
@@ -79,7 +105,7 @@ namespace Limeboy
 			} palette;
 
 			void step();
-			uint8_t get_bg_window_pixel(size_t dot, size_t scanline, uint8_t bit);
+			int get_bg_window_pixel(int16_t dot, int16_t scanline, uint8_t tilemap);
 			// void render_planes();
 			void set_stat_line();
 			void set_mode(size_t mode);
@@ -87,11 +113,23 @@ namespace Limeboy
 
 			PPU()
 			{
+				// 3DS Virtual Console (1)
+				palette.bg[0] = 0xceceadFF;
+				palette.obj1[0] = palette.obj0[0] = palette.bg[1] = 0xa5a58cFF;
+				palette.obj1[1] = palette.obj0[1] = palette.bg[2] = 0x6b6b52FF;
+				palette.obj1[2] = palette.obj0[2] = palette.bg[3] = 0x292919FF;
+
+				// 3DS Virtual Console (2)
+				// palette.bg[0] = 0xbdff21FF;
+				// palette.obj1[0] = palette.obj0[0] = palette.bg[1] = 0x9cef29FF;
+				// palette.obj1[1] = palette.obj0[1] = palette.bg[2] = 0x5a8c42FF;
+				// palette.obj1[2] = palette.obj0[2] = palette.bg[3] = 0x4a4a4aFF;
+
 				// Greyscale (used by dmg-acid2)
-				palette.bg[0] = 0xFFFFFFFF;
-				palette.obj1[0] = palette.obj0[0] = palette.bg[1] = 0xAAAAAAFF;
-				palette.obj1[1] = palette.obj0[1] = palette.bg[2] = 0x555555FF;
-				palette.obj1[2] = palette.obj0[2] = palette.bg[3] = 0x000000FF;
+				// palette.bg[0] = 0xFFFFFFFF;
+				// palette.obj1[0] = palette.obj0[0] = palette.bg[1] = 0xAAAAAAFF;
+				// palette.obj1[1] = palette.obj0[1] = palette.bg[2] = 0x555555FF;
+				// palette.obj1[2] = palette.obj0[2] = palette.bg[3] = 0x000000FF;
 
 				// GBC palette 1
 				// palette.bg[0] = 0xFFFFFFFF;

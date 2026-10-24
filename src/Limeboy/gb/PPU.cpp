@@ -15,24 +15,29 @@
 
 using namespace Limeboy;
 
-uint8_t Limeboy::DMG::PPU::get_bg_window_pixel(size_t dot, size_t scanline, uint8_t bit)
+int Limeboy::DMG::PPU::get_bg_window_pixel(int16_t dot, int16_t scanline, uint8_t tilemap)
 {
-	const uint8_t tmX = dot / 8;
-	const uint8_t tmY = scanline / 8;
+	if (dot >= 0 && scanline >= 0)
+	{
+		const uint8_t tmapX = dot / 8;
+		const uint8_t tmapY = scanline / 8;
 
-	// Get tile number index from tilemap
-	const uint8_t tileNum = DMG::mmu.memory[((LCDC & bit) ? 0x9C00 : 0x9800) + tmY*32 + tmX];
-	const uint16_t tileData_Addr = !(LCDC & 0x10) && tileNum < 128 ? 0x9000 : 0x8000;
-	const uint16_t tileAddr = tileData_Addr + tileNum*16;
+		const uint8_t tX = dot & 7;
+		const uint8_t tY = scanline & 7;
 
-	const uint8_t tileX = dot % 8;
-	const uint8_t tileY = scanline % 8;
+		// Get tile number index from tilemap
+		const uint8_t tileNum = DMG::mmu.memory[(tilemap == 0 ? 0x9800 : 0x9C00) + tmapY*32 + tmapX];
+		const uint16_t tileAddr = (LCDC & 0b00010000) ? 0x8000 + (tileNum * 16)
+													  : 0x9000 + ((int8_t)tileNum * 16);
 
-	const uint8_t LSB = (DMG::mmu.memory[tileAddr + tileY*2] >> (7-tileX)) & 1;
-	const uint8_t MSB = (DMG::mmu.memory[tileAddr + tileY*2 + 1] >> (7-tileX)) & 1;
-	const uint8_t color_id = (MSB << 1) | LSB;
+		const uint8_t pixel_MSB = (DMG::mmu.memory[tileAddr + tY*2 + 1] >> (7-tX)) & 1;
+		const uint8_t pixel_LSB = (DMG::mmu.memory[tileAddr + tY*2] >> (7-tX)) & 1;
+		const uint8_t pixel = (pixel_MSB << 1) | pixel_LSB;
 
-	return (BGP >> (color_id<<1)) & 3;
+		return (BGP >> (pixel*2)) & 3;
+	}
+
+	return -1;
 }
 
 void Limeboy::DMG::PPU::set_stat_line()
@@ -58,174 +63,204 @@ void Limeboy::DMG::PPU::set_mode(size_t mode)
 
 void Limeboy::DMG::PPU::add_penalty(size_t num)
 {
-	LX.stalled += num;
-	LX.max -= num;
+	LX.stall += num;
+	LX.line_end -= num;
+}
+
+void Limeboy::DMG::PPU::update_objs()
+{
+	bool selected[40];
+	memset(selected, 0, sizeof(selected));
+	objs.fill({0});
+
+	for (int o = 0; o < 10; o++)
+	{
+		for (int i = 0; i < 40 && !objs[o].visible; i++)
+		{
+			if (selected[i]) continue;
+
+			// Check if OBJ is within scanline
+			const uint8_t y = DMG::mmu.memory[0xFE00 + i*4] - 16;
+			const uint8_t h = (LCDC & 0b00000100) ? 16 : 8;
+
+			if (LY >= y && LY < (y + h))
+			{
+				objs[o].x = DMG::mmu.memory[0xFE01 + i*4] - 8;
+				objs[o].y = y;
+				objs[o].visible = true;
+				selected[i] = true;
+
+				// Read remainder of OBJ attributes
+				const uint8_t attr = DMG::mmu.memory[0xFE03 + i*4];
+				objs[o].vram_bank = attr >> 3 & 1;
+				objs[o].obp = attr >> 4 & 1;
+				objs[o].flip_x = attr >> 5 & 1;
+				objs[o].flip_y = attr >> 6 & 1;
+				objs[o].priority = attr >> 7 & 1;
+
+				// Get tile number and address using OAM tilemap
+				objs[o].tile_index = DMG::mmu.memory[0xFE02 + i*4];
+				if (h == 16)
+				{
+					bool is_bottom_tile = LY >= y + 8;
+					if (objs[o].flip_y) is_bottom_tile = !is_bottom_tile;
+
+					if (is_bottom_tile)
+						objs[o].tile_index |= 0x01;
+					else
+						objs[o].tile_index &= 0xFE;
+				}
+			}
+		}
+	}
+
+	std::sort(objs.begin(), objs.end(), [](const struct DMG::PPU::Object& a, const DMG::PPU::Object& b){return a.x < b.x;});
 }
 
 void Limeboy::DMG::PPU::step()
 {
-	if (LX.stalled != 0)
+	if (LX.stall)
 	{
-		LX.stalled--;
+		LX.stall--;
 		return;
-	}
-
-	// Report STAT[2] (LYC==LY bit) every 4 dots (or M-cycle)
-	if (LX.current % 4 == 0)
-	{
-		if (LYC == LY) {
-			STAT |= 0x04;
-			set_stat_line();
-		}
-		else
-			STAT &= ~0x04;
 	}
 
 	if (LY < 144)
 	{
-		if (LX.current < 80 && (STAT & 3) != 2) set_mode(2);
-		if (LX.current >= 252 && (STAT & 3) != 0) set_mode(0);
-		if (LX.current >= 80 && LX.current < 252 && (STAT & 3) != 3) { set_mode(3); add_penalty(SCX % 8); }
+		if (LX.current == 0)
+		{
+			set_mode(2); /// OAM Scan
+		}
+		else if (LX.current == 80)
+		{
+			update_objs();
+			set_mode(3); /// Draw
+			add_penalty(SCX & 7);
+		}
+		else if (LX.current == 240)
+			set_mode(0); /// HBlank
 
-		render_dot = (LX.current - 80) - (SCX % 8);
-		if (render_dot >= 0 && render_dot < 160)
+		// Report STAT every 4 T-cycles
+		if ((LX.current & 3) == 0)
+		{
+			if (LY == LYC) {
+				STAT |= 0x04;
+				set_stat_line();
+			}
+			else
+				STAT &= ~0x04;
+		}
+
+		if (LX.current >= 80 && LX.current < 240)
 		{
 			// set macros for X,Y, and declare ints for adjusting coords.
-			int x = render_dot;
+			int x = LX.current - 80;
 			int y = LY;
-			int x_adj, y_adj;
+			const int pos = y*160+x;
+			lcd[pos] = palette.bg[0];
 
 			// For funsies!: As a debug, draw EBU testcard if LCD is off
-			lcd[y*160+x] = (LCDC & 0x80) ? palette.bg[0] : x >= 140 ? 0x000000FF
+			/*lcd[pos] = (LCDC & 0x80) ? palette.bg[0] : x >= 140 ? 0x000000FF
 														 : x >= 120 ? 0x0000C0FF
 														 : x >= 100 ? 0xC00000FF
 														 : x >= 80 ? 0xC000C0FF
 														 : x >= 60 ? 0x00C000FF
 														 : x >= 40 ? 0x00C0C0FF
 														 : x >= 20 ? 0xC0C000FF
-														 : 0xFFFFFFFF;
+														 : 0xFFFFFFFF;*/
 
 			if (LCDC & 0x80)
 			{
-				// Draw BG layer
-				if ((LCDC & 0x01) && !((LCDC & 0x21) == 0x21 && WX == 7 && WY == 0))
+				// Draw BG layer (which always wraps around)
+				if (LCDC & 0b00000001)
 				{
-					x_adj = (x + SCX) % 256;
-					y_adj = (y + SCY) % 256;
-					uint8_t color = get_bg_window_pixel(x_adj, y_adj, 1 << 3);
-					switch (color)
-					{
-						case 1: lcd[y*160+x] = palette.bg[1]; break;
-						case 2: lcd[y*160+x] = palette.bg[2]; break;
-						case 3: lcd[y*160+x] = palette.bg[3]; break;
-					}
+					const int pixel = get_bg_window_pixel((SCX+x) & 0xFF, (SCY+y) & 0xFF, LCDC & 0b00001000);
+					lcd[pos] = palette.bg[pixel];
 				}
 
 				// Draw Window layer
-				if ((LCDC & 0x20) && WX >= 0 && WX <= 166 && WY >= 0 && WY <= 143)
+				if ((LCDC & 0b00100001) == 0b00100001 && y >= WY) /// CGB Mode ignores bit 0
 				{
-					x_adj = WX == 7 && WY == 0 ? x : x + (WX - 7);
-					y_adj = WX == 7 && WY == 0 ? y : y + WY;
-					uint8_t color = get_bg_window_pixel(x_adj, y_adj, 1 << 6);
-					switch (color)
+					const int pixel = get_bg_window_pixel(x - WX+7, window_status.line, LCDC & 0b01000000);
+					if (pixel >= 0)
 					{
-						// case 0: lcd[y*160+x] = palette.bg[0]; break;
-						case 1: lcd[y*160+x] = palette.bg[1]; break;
-						case 2: lcd[y*160+x] = palette.bg[2]; break;
-						case 3: lcd[y*160+x] = palette.bg[3]; break;
+						window_status.line_drawn = true;
+						lcd[pos] = palette.bg[pixel];
 					}
 				}
 
 				// Draw OBJ
 				if (LCDC & 0b00000010)
 				{
-					// To-Do: implement 10 obj per scanline limit?
-					for (int obj = 0; obj < 40; obj++)
+					// Read OBJ attributes from OAM
+					for (int i = 0; i < 10; i++)
 					{
-						// Read OBJ attributes from OAM
-						int obj_x = DMG::mmu.memory[0xFE01 + (obj*4)] - 8;
-						int obj_y = DMG::mmu.memory[0xFE00 + (obj*4)] - 16;
-						uint8_t obj_attr = DMG::mmu.memory[0xFE03 + (obj*4)];
-						uint8_t obj_h = (LCDC & 0b00000100) ? 16 : 8;
-						bool drawn = false;
-
 						// Skip if BG+Window priority
-						if ((obj_attr & 0x80) && lcd[y*160+x] != palette.bg[0])
+						if (objs[i].priority && lcd[pos] != palette.bg[0])
 							continue;
 
-						else if (x >= obj_x && y >= obj_y
-						 && x < obj_x+8 && y < obj_y+obj_h
-						 && x < 160 && y < 144)
+						if (objs[i].visible)
 						{
-							// Get tile number and address using OAM tilemap
-							uint8_t tileNum = DMG::mmu.memory[0xFE02 + (obj*4)];
-							bool is_second_tile = false;
-							if (obj_h == 16)
+							if (x >= objs[i].x && x < objs[i].x+8)
 							{
-								is_second_tile = y >= obj_y+8;
-								if (obj_attr & 0x40) is_second_tile = !is_second_tile;
-								if (is_second_tile)
-									tileNum |= 0x01;
-								else
-									tileNum &= 0xFE;
-							}
-							const uint16_t tileAddr = 0x8000 + tileNum*16;
+								// Get tile pixel coordinates
+								uint8_t tX = (x - objs[i].x) % 8;
+								uint8_t tY = (y - objs[i].y) % 8;
+								if (objs[i].flip_x) tX = 7 - tX;
+								if (objs[i].flip_y) tY = 7 - tY;
 
-							// Get tile pixel coordinates
-							const uint8_t tileX = (x-obj_x) % 8;
-							const uint8_t tileY = (y-obj_y) % 8;
+								const uint16_t tileAddr = 0x8000 + objs[i].tile_index*16;
 
-							// Extract and decode color index from tiledata
-							const uint8_t LSB = (DMG::mmu.memory[tileAddr + ((obj_attr & 0x40) ? 7-tileY : tileY)*2] >> ((obj_attr & 0x20) ? tileX : 7-tileX)) & 1;
-							const uint8_t MSB = (DMG::mmu.memory[tileAddr + ((obj_attr & 0x40) ? 7-tileY : tileY)*2 + 1] >> ((obj_attr & 0x20) ? tileX : 7-tileX)) & 1;
-							const uint8_t color_id = (MSB << 1) | LSB;
-							uint8_t color = (((obj_attr & 0x10) ? OBP1 : OBP0) >> (color_id<<1)) & 3;
-							switch (color)
-							{
-								default: break;
-								case 1: lcd[y*160+x] = (obj_attr & 0x10) ? palette.obj1[0] : palette.obj0[0]; drawn = true; break;
-								case 2: lcd[y*160+x] = (obj_attr & 0x10) ? palette.obj1[1] : palette.obj0[1]; drawn = true; break;
-								case 3: lcd[y*160+x] = (obj_attr & 0x10) ? palette.obj1[2] : palette.obj0[2]; drawn = true; break;
-							}
+								// Extract and decode color index from tiledata
+								const uint8_t pixel_MSB = (DMG::mmu.memory[tileAddr + tY*2 + 1] >> (7-tX)) & 1;
+								const uint8_t pixel_LSB = (DMG::mmu.memory[tileAddr + tY*2] >> (7-tX)) & 1;
+								const uint8_t pixel = (pixel_MSB << 1) | pixel_LSB;
 
-							if (x == obj_x)
-							{
-								if (DMG::mmu.memory[0xFE01 + (obj*4)] == 0) add_penalty(11);
-								else
+								const uint8_t color = ((objs[i].obp == 1 ? OBP1 : OBP0) >> (pixel*2)) & 3;
+								switch (color)
 								{
-									add_penalty(6);
+									case 1: lcd[pos] = objs[i].obp == 1 ? palette.obj1[0] : palette.obj0[0]; break;
+									case 2: lcd[pos] = objs[i].obp == 1 ? palette.obj1[1] : palette.obj0[1]; break;
+									case 3: lcd[pos] = objs[i].obp == 1 ? palette.obj1[2] : palette.obj0[2]; break;
 								}
-							}
 
-							if (drawn) break;
+								if (x == objs[i].x)
+									add_penalty(6);
+
+								break;
+							}
+							else if (objs[i].x == -8)
+								add_penalty(11);
 						}
 					}
 				}
 			}
-
-			/// Draw debug pixel that tells us where the current dot is
-			/*x++;
-			if (x >= 160) { x = 0; y = (y+1) % 160; }
-			lcd[y*160+x] = 0x000000FF;*/
 		}
 	}
 
 	LX.current++;
-	if (LX.current >= LX.max)
+	if (LX.current >= LX.line_end)
 	{
+		// Reset LX and increment LY
 		LX.current = 0;
-		LX.max = 456;
-		LY = (LY + 1) % 154;
+		LX.stall = 0;
+		LX.line_end = 456;
 
-		if (WY == LY)
-			y_condition = true;
+		LY = (LY+1) % 154;
+		if (window_status.line_drawn)
+		{
+			window_status.line++;
+			window_status.line_drawn = false;
+		}
 
-		// Set VBlank behaviour
 		if (LY == 144)
 		{
-			DMG::cpu.request_int(1);
-			y_condition = false;
+			// VBLank mode
 			set_mode(1);
+			DMG::cpu.request_int(1);
+			window_status.y_cond = false;
+			window_status.line = 0;
+			window_status.line_drawn = false;
 		}
 	}
 }
