@@ -16,6 +16,41 @@
 	// #define USE_SINGLE_STEP_TESTS
 #endif
 
+class FPS
+{
+	int frames;
+	std::chrono::time_point<std::chrono::steady_clock> starttime;
+	float fps;
+
+public:
+	void reset()
+	{
+		frames = 0;
+		fps = 0.0f;
+		starttime = std::chrono::steady_clock::now();
+	}
+
+	FPS()
+	{
+		reset();
+	}
+
+	void update()
+	{
+		frames++;
+		const auto newtime = std::chrono::steady_clock::now();
+		const std::chrono::duration<double> timepassed = newtime - starttime;
+		if (timepassed.count() > 0.1)
+		{
+			fps = (double) frames / timepassed.count();
+			starttime = newtime;
+			frames = 0;
+		}
+	}
+
+	float get() { return fps; }
+};
+
 #ifdef USE_IMGUI
 	#include "imgui.h"
 	#include "imgui_memory_editor.h"
@@ -148,7 +183,7 @@
 					VARIABLE = ((unsigned char)word[3] << 24) | ((unsigned char)word[2] << 16) | ((unsigned char)word[1] << 8) | (unsigned char)word[0]; \
 				}
 				#define MAX_FULL_RESULTS 14554
-				// #define NUM_RESULTS 100 /* 50000 */
+				#define NUM_RESULTS 50 /* 50000 */
 
 				READ_WORD(checksum, 0)
 				if (checksum != 0xD33DBAE0) continue;
@@ -543,6 +578,9 @@ int main(int argc, char** argv)
 	#else
 		SDL screen;
 	#endif
+	#ifndef USE_SINGLE_STEP_TESTS
+	FPS fps;
+	#endif
 	bool has_quit = false;
 	#ifdef AGB_MODE
 		bool throttled = true;
@@ -590,7 +628,16 @@ int main(int argc, char** argv)
 					else
 					{
 					#ifdef AGB_MODE
-						// to-do
+						gba.set_keypad_input(0x001, e.key.keysym.sym == SDLK_x && e.key.state == SDL_PRESSED);
+						gba.set_keypad_input(0x002, e.key.keysym.sym == SDLK_c && e.key.state == SDL_PRESSED);
+						gba.set_keypad_input(0x004, e.key.keysym.sym == SDLK_SPACE && e.key.state == SDL_PRESSED);
+						gba.set_keypad_input(0x008, e.key.keysym.sym == SDLK_RETURN && e.key.state == SDL_PRESSED);
+						gba.set_keypad_input(0x010, e.key.keysym.sym == SDLK_RIGHT && e.key.state == SDL_PRESSED);
+						gba.set_keypad_input(0x020, e.key.keysym.sym == SDLK_LEFT && e.key.state == SDL_PRESSED);
+						gba.set_keypad_input(0x040, e.key.keysym.sym == SDLK_UP && e.key.state == SDL_PRESSED);
+						gba.set_keypad_input(0x080, e.key.keysym.sym == SDLK_DOWN && e.key.state == SDL_PRESSED);
+						gba.set_keypad_input(0x100, e.key.keysym.sym == SDLK_s && e.key.state == SDL_PRESSED);
+						gba.set_keypad_input(0x200, e.key.keysym.sym == SDLK_d && e.key.state == SDL_PRESSED);
 					#else // DMG/CGB_MODE
 						gameboy.b_a			= e.key.keysym.sym == SDLK_x && e.key.state == SDL_PRESSED;
 						gameboy.b_b			= e.key.keysym.sym == SDLK_c && e.key.state == SDL_PRESSED;
@@ -608,16 +655,26 @@ int main(int argc, char** argv)
 
 		#ifndef USE_SINGLE_STEP_TESTS
 			#ifdef AGB_MODE
-				static bool active = false;
+				static bool active = true;
 				gba.must_log = !active;
 
 				if (active)
 				{
+					const auto time = std::chrono::steady_clock::now();
+
 					gba.run_frame();
 
 					#ifdef USE_IMGUI
 					SDL_UpdateTexture(framebuffer, NULL, gba.get_video(), 240*sizeof(uint32_t));
 					#endif
+
+					// Sleep until next frame polled (59.73 Hz)
+					if (throttled)
+					{
+						const std::chrono::duration<uint32_t, std::nano> t_duration = std::chrono::steady_clock::now() - time;
+						if (t_duration.count() < 16666666) std::this_thread::sleep_for(std::chrono::nanoseconds(16666666 - t_duration.count()));
+					}
+					fps.update();
 				}
 			#else // DMG/CGB_MODE
 				static bool active = true;
@@ -627,7 +684,6 @@ int main(int argc, char** argv)
 				{
 					const auto time = std::chrono::steady_clock::now();
 
-					// Run a frame at 60Hz
 					gameboy.run_frame();
 
 					#ifdef USE_IMGUI
@@ -640,8 +696,10 @@ int main(int argc, char** argv)
 						const std::chrono::duration<uint32_t, std::nano> t_duration = std::chrono::steady_clock::now() - time;
 						if (t_duration.count() < 16666666) std::this_thread::sleep_for(std::chrono::nanoseconds(16666666 - t_duration.count()));
 					}
+					fps.update();
 				}
 			#endif
+			if (!active) fps.reset();
 		#endif
 
 		#ifdef USE_IMGUI
@@ -651,7 +709,7 @@ int main(int argc, char** argv)
 			ImGui::NewFrame();
 
 			// Create the ImGui interface
-			ImGui::SetNextWindowPos(ImVec2(152,12), ImGuiCond_FirstUseEver);
+			ImGui::SetNextWindowPos(ImVec2(12,12), ImGuiCond_FirstUseEver);
 			ImGui::Begin(string_core.c_str(), NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
 				#ifdef AGB_MODE
 					static MemoryEditor mem_editor;
@@ -755,8 +813,10 @@ int main(int argc, char** argv)
 				#ifdef AGB_MODE
 					ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(240, 160));
 				#else // DMG/CGB_MODE
-					ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(160*2, 144*2));
+					ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(160, 144));
 				#endif
+				ImGui::Separator();
+				ImGui::Text("FPS: %.1f", fps.get());
 				ImGui::End();
 			#endif
 

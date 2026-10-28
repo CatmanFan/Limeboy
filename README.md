@@ -23,7 +23,7 @@ The following resources were used in the making of this project:
 * [gbz80(7) — Game Boy CPU instruction reference](https://rgbds.gbdev.io/docs/v1.0.1/gbz80.7)
 
 ### Gameboy Advance core
-* [Gbatek (GBA only)](https://rust-console.github.io/gbatek-gbaonly)
+* [GBATEK (GBA only)](https://rust-console.github.io/gbatek-gbaonly)
 * [gbadoc](http://gbadev.net/gbadoc/intro.html)
 * [mGBA blog](https://mgba.io/tag/development/)
 * [Tonc](https://coranac.com/tonc/text/toc.htm)
@@ -41,5 +41,6 @@ The following resources were used in the making of this project:
 * [ygba source code](https://github.com/RidgeX/ygba) (licensed under BSD-3)
 
 ## To-Do:
-* Add FIFO to GameBoy PPU
-* Fix GB instruction timing and HALT bug
+* GB: Add FIFO emulation to PPU
+* GB: Fix instruction timing and HALT bug
+* GBA: Add Sound DMA and Game Pak DMA

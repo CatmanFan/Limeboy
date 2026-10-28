@@ -282,10 +282,7 @@ uint32_t Limeboy::AGB::ARM7TDMI::register_read(int index, int pc_offset)
 				case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: return R[13];
 				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: return R[14];
 				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: return R[15] + pc_offset;
-
-				case A7TDMI_Regs::SPSR:
-					assert(0 && "Illegal operation.");
-					return 0;
+				case A7TDMI_Regs::SPSR: /* TO-DO: Print warning ? */ return CPSR;
 			}
 			break;
 
@@ -375,7 +372,7 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 					break;
 
 				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: R[14] = value; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ~1; break;
+				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & 0xFFFFFFFE; pipeline_needs_flush = true; break;
 
 				case A7TDMI_Regs::SPSR: return;
 			}
@@ -385,7 +382,7 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 			switch (index)
 			{
 				default: R[index] = value; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ~1; break;
+				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & 0xFFFFFFFE; break;
 
 				case A7TDMI_Regs::R8: R8_fiq = value; break;
 				case A7TDMI_Regs::R9: R9_fiq = value; break;
@@ -402,7 +399,7 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 			switch (index)
 			{
 				default: R[index] = value; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ~1; break;
+				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & 0xFFFFFFFE; break;
 
 				case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: R13_svc = value; break;
 				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: R14_svc = value; break;
@@ -414,7 +411,7 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 			switch (index)
 			{
 				default: R[index] = value; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ~1; break;
+				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & 0xFFFFFFFE; break;
 
 				case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: R13_abt = value; break;
 				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: R14_abt = value; break;
@@ -426,7 +423,7 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 			switch (index)
 			{
 				default: R[index] = value; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ~1; break;
+				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & 0xFFFFFFFE; break;
 
 				case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: R13_irq = value; break;
 				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: R14_irq = value; break;
@@ -438,7 +435,7 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 			switch (index)
 			{
 				default: R[index] = value; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ~1; break;
+				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & 0xFFFFFFFE; break;
 
 				case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: R13_und = value; break;
 				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: R14_und = value; break;
