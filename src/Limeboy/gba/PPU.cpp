@@ -10,7 +10,7 @@ void Limeboy::AGB::PPU::step()
 	// Check if current X and Y coordinates are within drawing area
 	if (x_current < 960 && !(x_current & 0b11) && y_current < 160)
 	{
-		uint16_t DISPCNT = AGB::bus.read16_raw(IO_DISPCNT);
+		uint16_t DISPCNT = AGB::bus.read16(IO_DISPCNT, false);
 		const int pos = y_current*240 + x_current/4;
 		// lcd[pos] = 0x000000FF;
 		lcd[pos] = 0xFFFFFFFF;
@@ -23,6 +23,9 @@ void Limeboy::AGB::PPU::step()
 				 : x_current >= 240 ? 0x00C0C0FF
 				 : x_current >= 120 ? 0xC0C000FF
 				 : 0xFFFFFFFF;*/
+
+		if (DISPCNT & 0x80) // Forced Blank bit
+			goto update_DISPSTAT;
 
 		// *****************
 		// BG
@@ -53,14 +56,15 @@ void Limeboy::AGB::PPU::step()
 		}
 	}
 
+	update_DISPSTAT:
 	// Increment X coordinate and related values
 	x_current++;
-	uint16_t DISPSTAT = AGB::bus.read16_raw(IO_DISPSTAT);
+	uint16_t DISPSTAT = AGB::bus.read16(IO_DISPSTAT, false);
 	if (x_current == 1006) // Reached HBlank state
 	{
 		// Write HBlank bit to DISPSTAT
 		DISPSTAT |= 0x02;
-		AGB::bus.write16_raw(IO_DISPSTAT, DISPSTAT);
+		AGB::bus.write16(IO_DISPSTAT, DISPSTAT, false);
 		AGB::bus.request_interrupt(0x02);
 
 		for (int i = 0; i < 4; i++) {
@@ -113,7 +117,7 @@ void Limeboy::AGB::PPU::step()
 				DISPSTAT &= ~0x10;
 		}
 
-		AGB::bus.write16_raw(IO_DISPSTAT, DISPSTAT);
-		AGB::bus.write16_raw(IO_VCOUNT, y_current);
+		AGB::bus.write16(IO_DISPSTAT, DISPSTAT, false);
+		AGB::bus.write16(IO_VCOUNT, y_current, false);
 	}
 }

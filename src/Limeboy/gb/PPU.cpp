@@ -171,21 +171,29 @@ void Limeboy::DMG::PPU::step()
 
 			if (LCDC & 0x80)
 			{
+				const int bg_x = (SCX+x) & 0xFF;
+				const int bg_y = (SCY+y) & 0xFF;
+				const int bg_pixel = get_bg_window_pixel(bg_x, bg_y, LCDC & 0b00001000);
+
+				int window_x = -1;
+				int window_y = -1;
+				int window_pixel = -1;
+
 				// Draw BG layer (which always wraps around)
 				if (LCDC & 0b00000001)
-				{
-					const int pixel = get_bg_window_pixel((SCX+x) & 0xFF, (SCY+y) & 0xFF, LCDC & 0b00001000);
-					lcd[pos] = palette.bg[pixel];
-				}
+					lcd[pos] = palette.bg[bg_pixel];
 
 				// Draw Window layer
 				if ((LCDC & 0b00100001) == 0b00100001 && y >= WY) /// CGB Mode ignores bit 0
 				{
-					const int pixel = get_bg_window_pixel(x - WX+7, window_status.line, LCDC & 0b01000000);
-					if (pixel >= 0)
+					window_x = x - WX+7;
+					window_y = window_status.line;
+					window_pixel = get_bg_window_pixel(window_x, window_y, LCDC & 0b01000000);
+
+					if (window_pixel >= 0)
 					{
 						window_status.line_drawn = true;
-						lcd[pos] = palette.bg[pixel];
+						lcd[pos] = palette.bg[window_pixel];
 					}
 				}
 
@@ -196,7 +204,7 @@ void Limeboy::DMG::PPU::step()
 					for (int i = 0; i < 10; i++)
 					{
 						// Skip if BG+Window priority
-						if (objs[i].priority && lcd[pos] != palette.bg[0])
+						if (objs[i].priority && (window_pixel > 0 || bg_pixel > 0))
 							continue;
 
 						if (objs[i].visible)
@@ -225,8 +233,10 @@ void Limeboy::DMG::PPU::step()
 								}
 
 								if (x == objs[i].x)
-									add_penalty(6);
-
+								{
+									int dots = (window_x >= 0 && window_y >= 0 ? (window_x & 7) : (bg_x & 7));
+									add_penalty(dots <= 0 ? 6 : dots+6);
+								}
 								break;
 							}
 							else if (objs[i].x == -8)

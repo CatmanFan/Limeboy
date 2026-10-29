@@ -23,57 +23,6 @@ namespace Limeboy
 			uint32_t R13_und, R14_und, SPSR_und;
 			uint32_t CPSR;
 
-			struct Transaction
-			{
-				uint32_t kind;
-				uint32_t size;
-				uint32_t addr;
-				uint32_t data;
-				uint32_t cycle;
-				uint32_t access;
-
-				uint32_t opcode;
-				uint32_t base_addr;
-
-				bool written;
-			};
-			std::vector<struct Transaction> transactions;
-			struct Unpredictable
-			{
-				bool R[16];
-				bool R8_fiq, R9_fiq, R10_fiq, R11_fiq, R12_fiq, R13_fiq, R14_fiq, SPSR_fiq;
-				bool R13_svc, R14_svc, SPSR_svc;
-				bool R13_abt, R14_abt, SPSR_abt;
-				bool R13_irq, R14_irq, SPSR_irq;
-				bool R13_und, R14_und, SPSR_und;
-				bool CPSR;
-				Unpredictable()
-				{
-					R[0] = false;
-					R[1] = false;
-					R[2] = false;
-					R[3] = false;
-					R[4] = false;
-					R[5] = false;
-					R[6] = false;
-					R[7] = false;
-					R[8] = false;
-					R[9] = false;
-					R[10] = false;
-					R[11] = false;
-					R[12] = false;
-					R[13] = false;
-					R[14] = false;
-					R[15] = false;
-					R8_fiq = R9_fiq = R10_fiq = R11_fiq = R12_fiq = R13_fiq = R14_fiq = SPSR_fiq = false;
-					R13_svc = R14_svc = SPSR_svc = false;
-					R13_abt = R14_abt = SPSR_abt = false;
-					R13_irq = R14_irq = SPSR_irq = false;
-					R13_und = R14_und = SPSR_und = false;
-					CPSR = false;
-				}
-			} unpredictable;
-
 			enum A7TDMI_Regs
 			{
 				R0,
@@ -119,25 +68,14 @@ namespace Limeboy
 				SystemMode = 0b11111,
 			};
 
-			inline void modeSwitch(enum A7TDMI_ModeFlags mode)
-			{
-				;
-			}
-
 			void reset()
 			{
-				R14_svc = R[15];
-				SPSR_svc = CPSR;
-				CPSR &= ~0x1F;
-				CPSR |= 0b10011 | fI | fF;
-				CPSR &= ~fT;
-
-				R[15] = 0x00000000;
+				enter_exception(0x00);
+				flush_pipeline();
 			}
 
 			uint32_t register_read(int index, int pc_offset = 0);
 			void register_set(int index, uint32_t value);
-			void register_unpredictable(int index);
 
 			ARM7TDMI()
 			{
@@ -167,15 +105,7 @@ namespace Limeboy
 				R13_und = R14_und = SPSR_und = 0;
 
 				CPSR = 0;
-
-				flush_pipeline();
-
-				// Imitates reset behaviour
-				// Copy PC and CPSR to R14_svc and SPSR_svc, then sets them to values prescribed in ARM Architecture Reference Manual.
-				SPSR_svc = CPSR;
-				CPSR = 0b1'1'010011;
-				R14_svc = R[15];
-				R[15] = 0x00000000;
+				reset();
 			}
 
 			enum ARM7TDMI_Instr
@@ -296,17 +226,83 @@ namespace Limeboy
 				pipelines[2] = { 0 };
 			}
 
-			void execute_irq()
+			void enter_exception(uint8_t vector)
 			{
-				R13_irq = register_read(R13);
-				R14_irq = R[15] + (CPSR & fT ? 2 : 4);
-				SPSR_irq = CPSR;
-				CPSR &= ~SystemMode;
-				CPSR &= ~fT;
-				CPSR |= IRQMode;
-				CPSR |= fI;
-				R[15] = 0x00000018; // switch PC to BIOS IRQ vector
-				pipeline_needs_flush = true;
+				switch (vector)
+				{
+					// Reset
+					default:
+					case 0x00:
+						R14_svc = R[15];
+						SPSR_svc = CPSR;
+						CPSR &= ~(fT | SystemMode);
+						CPSR |= fI | fF | SupervisorMode;
+						R[15] = 0x0000'0000;
+						break;
+
+					// Undefined Instr.
+					case 0x04:
+						R14_und = R[15];
+						SPSR_und = CPSR;
+						CPSR &= ~(fT | SystemMode);
+						CPSR |= fI | UndefinedMode;
+						R[15] = 0x0000'0004;
+						break;
+
+					// SWI
+					case 0x08:
+						R14_svc = R[15];
+						SPSR_svc = CPSR;
+						CPSR &= ~(fT | SystemMode);
+						CPSR |= fI | SupervisorMode;
+						R[15] = 0x0000'0008;
+						break;
+
+					// Prefetch Abort
+					case 0x0C:
+						R14_abt = R[15];
+						SPSR_abt = CPSR;
+						CPSR &= ~(fT | SystemMode);
+						CPSR |= fI | AbortMode;
+						R[15] = 0x0000'000C;
+						break;
+
+					// Data Abort
+					case 0x10:
+						R14_abt = R[15];
+						SPSR_abt = CPSR;
+						CPSR &= ~(fT | SystemMode);
+						CPSR |= fI | AbortMode;
+						R[15] = 0x0000'0010;
+						break;
+
+					// 26-bit Exceeded
+					case 0x14:
+						R14_svc = R[15];
+						SPSR_svc = CPSR;
+						CPSR &= ~(fT | SystemMode);
+						CPSR |= fI | SupervisorMode;
+						R[15] = 0x0000'0014;
+						break;
+
+					// IRQ
+					case 0x18:
+						R14_irq = R[15];
+						SPSR_irq = CPSR;
+						CPSR &= ~(fT | SystemMode);
+						CPSR |= fI | IRQMode;
+						R[15] = 0x0000'0018;
+						break;
+
+					// FIQ
+					case 0x1C:
+						R14_fiq = R[15];
+						SPSR_fiq = CPSR;
+						CPSR &= ~(fT | SystemMode);
+						CPSR |= fI | fF | FIQMode;
+						R[15] = 0x0000'001C;
+						break;
+				}
 			}
 
 			void step()
@@ -397,9 +393,9 @@ namespace Limeboy
 						uint32_t source_addr = DMA[num].source_addr;
 
 						if (DMA[num].chunk_32bit)
-							write32_raw(dest_addr, read32_raw(source_addr));
+							write32(dest_addr, read32(source_addr, false), false);
 						else
-							write16_raw(dest_addr, read16_raw(source_addr));
+							write16(dest_addr, read16(source_addr, false), false);
 
 						switch (DMA[num].dest_adj)
 						{
@@ -452,7 +448,7 @@ namespace Limeboy
 						control |= (DMA[num].timing_mode & 3) << 12;
 						control |= DMA[num].use_irq << 14;
 						control |= DMA[num].enabled << 15;
-						write16_raw(0x040000BA + offset, control);
+						write16(0x040000BA + offset, control, false);
 					}
 				}
 			}
@@ -460,12 +456,12 @@ namespace Limeboy
 			static void dma_update(int num)
 			{
 				int offset = num * 12;
-				uint16_t control = read16_raw(0x040000BA + offset);
+				uint16_t control = read16(0x040000BA + offset, false);
 				DMA[num] =
 				{
-					.source_addr  = read32_raw(0x040000B0 + offset),
+					.source_addr  = read32(0x040000B0 + offset, false),
 					.source_adj = control >> 5 & 3,
-					.dest_addr    = read32_raw(0x040000B4 + offset),
+					.dest_addr    = read32(0x040000B4 + offset, false),
 					.dest_adj = control >> 7 & 3,
 
 					.enabled = (control & 0x8000) != 0,
@@ -473,7 +469,7 @@ namespace Limeboy
 					.use_irq = (control & 0x4000) != 0,
 					.timing_mode = control >> 12 & 3,
 
-					.chunk_size   = read16_raw(0x040000B8 + offset),
+					.chunk_size   = read16(0x040000B8 + offset, false),
 					.chunk_32bit = (control & 0x0400) != 0,
 
 					.game_pak = (control & 0x0800) != 0
@@ -486,7 +482,7 @@ namespace Limeboy
 					dma_call(num);
 			}
 
-			static uint8_t read8_raw(uint32_t addr)
+			static uint8_t read8(uint32_t addr, bool update_reg = true)
 			{
 				switch (addr & 0xFF000000)
 				{
@@ -528,7 +524,7 @@ namespace Limeboy
 						return 0;
 				}
 			}
-			static uint16_t read16_raw(uint32_t addr)
+			static uint16_t read16(uint32_t addr, bool update_reg = true)
 			{
 				switch (addr & 0xFF000000)
 				{
@@ -562,15 +558,10 @@ namespace Limeboy
 						addr &= 0x1FFFFFF;
 						return FlashROM[addr] | (FlashROM[addr+1] << 8);
 					default:
-						if (addr >= 0x0E000000 && addr <= 0x0E00FFFF)
-						{
-							addr &= 0xFFFF;
-							return SRAM[addr] | (SRAM[addr+1] << 8);
-						}
 						return 0;
 				}
 			}
-			static uint32_t read32_raw(uint32_t addr)
+			static uint32_t read32(uint32_t addr, bool update_reg = true)
 			{
 				switch (addr & 0xFF000000)
 				{
@@ -604,16 +595,11 @@ namespace Limeboy
 						addr &= 0x1FFFFFF;
 						return FlashROM[addr] | (FlashROM[addr+1] << 8) | (FlashROM[addr+2] << 16) | (FlashROM[addr+3] << 24);
 					default:
-						if (addr >= 0x0E000000 && addr <= 0x0E00FFFF)
-						{
-							addr &= 0xFFFF;
-							return SRAM[addr] | (SRAM[addr+1] << 8) | (SRAM[addr+2] << 16) | (SRAM[addr+3] << 24);
-						}
 						return 0;
 				}
 			}
 
-			static void write8_raw(uint32_t addr, uint8_t value)
+			static void write8(uint32_t addr, uint8_t value, bool update_reg = true)
 			{
 				switch (addr & 0xFF000000)
 				{
@@ -632,22 +618,6 @@ namespace Limeboy
 						IO[addr] = value;
 						break;
 
-					case 0x05000000:
-						addr &= 0x3FF;
-						PalRAM[addr] = value;
-						break;
-
-					case 0x06000000:
-						if ((addr & 0xFFFFF) >= 0x18000) addr %= 0x8000;
-						else addr %= 0x18000;
-						VRAM[addr] = value;
-						break;
-
-					case 0x07000000:
-						addr &= 0x3FF;
-						OAM[addr] = value;
-						break;
-
 					default:
 						if (addr >= 0x0E000000 && addr <= 0x0E00FFFF)
 						{
@@ -657,282 +627,8 @@ namespace Limeboy
 						break;
 				}
 			}
-			static void write16_raw(uint32_t addr, uint16_t value)
+			static void write16(uint32_t addr, uint16_t value, bool update_reg = true)
 			{
-				switch (addr & 0xFF000000)
-				{
-					case 0x02000000:
-						addr &= 0x3FFFF;
-						EWRAM[addr] = value & 0xFF;
-						EWRAM[addr+1] = value >> 8 & 0xFF;
-						break;
-
-					case 0x03000000:
-						addr &= 0x7FFF;
-						IWRAM[addr] = value & 0xFF;
-						IWRAM[addr+1] = value >> 8 & 0xFF;
-						break;
-
-					case 0x04000000:
-						addr &= 0x3FF;
-						IO[addr] = value & 0xFF;
-						IO[addr+1] = value >> 8 & 0xFF;
-						break;
-
-					case 0x05000000:
-						addr &= 0x3FF;
-						PalRAM[addr] = value & 0xFF;
-						PalRAM[addr+1] = value >> 8 & 0xFF;
-						break;
-
-					case 0x06000000:
-						if ((addr & 0xFFFFF) >= 0x18000) addr %= 0x8000;
-						else addr %= 0x18000;
-						VRAM[addr] = value & 0xFF;
-						VRAM[addr+1] = value >> 8 & 0xFF;
-						break;
-
-					case 0x07000000:
-						addr &= 0x3FF;
-						OAM[addr] = value & 0xFF;
-						OAM[addr+1] = value >> 8 & 0xFF;
-						break;
-
-					default:
-						if (addr >= 0x0E000000 && addr <= 0x0E00FFFF)
-						{
-							addr &= 0xFFFF;
-							SRAM[addr] = value & 0xFF;
-							SRAM[addr+1] = value >> 8 & 0xFF;
-						}
-						break;
-				}
-			}
-			static void write32_raw(uint32_t addr, uint32_t value)
-			{
-				switch (addr & 0xFF000000)
-				{
-					case 0x02000000:
-						addr &= 0x3FFFF;
-						EWRAM[addr] = value & 0xFF;
-						EWRAM[addr+1] = value >> 8 & 0xFF;
-						EWRAM[addr+2] = value >> 16 & 0xFF;
-						EWRAM[addr+3] = value >> 24 & 0xFF;
-						break;
-
-					case 0x03000000:
-						addr &= 0x7FFF;
-						IWRAM[addr] = value & 0xFF;
-						IWRAM[addr+1] = value >> 8 & 0xFF;
-						IWRAM[addr+2] = value >> 16 & 0xFF;
-						IWRAM[addr+3] = value >> 24 & 0xFF;
-						break;
-
-					case 0x04000000:
-						addr &= 0x3FF;
-						IO[addr] = value & 0xFF;
-						IO[addr+1] = value >> 8 & 0xFF;
-						IO[addr+2] = value >> 16 & 0xFF;
-						IO[addr+3] = value >> 24 & 0xFF;
-						break;
-
-					case 0x05000000:
-						addr &= 0x3FF;
-						PalRAM[addr] = value & 0xFF;
-						PalRAM[addr+1] = value >> 8 & 0xFF;
-						PalRAM[addr+2] = value >> 16 & 0xFF;
-						PalRAM[addr+3] = value >> 24 & 0xFF;
-						break;
-
-					case 0x06000000:
-						if ((addr & 0xFFFFF) >= 0x18000) addr %= 0x8000;
-						else addr %= 0x18000;
-						VRAM[addr] = value & 0xFF;
-						VRAM[addr+1] = value >> 8 & 0xFF;
-						VRAM[addr+2] = value >> 16 & 0xFF;
-						VRAM[addr+3] = value >> 24 & 0xFF;
-						break;
-
-					case 0x07000000:
-						addr &= 0x3FF;
-						OAM[addr] = value & 0xFF;
-						OAM[addr+1] = value >> 8 & 0xFF;
-						OAM[addr+2] = value >> 16 & 0xFF;
-						OAM[addr+3] = value >> 24 & 0xFF;
-						break;
-
-					default:
-						if (addr >= 0x0E000000 && addr <= 0x0E00FFFF)
-						{
-							addr &= 0xFFFF;
-							SRAM[addr] = value & 0xFF;
-							SRAM[addr+1] = value >> 8 & 0xFF;
-							SRAM[addr+2] = value >> 16 & 0xFF;
-							SRAM[addr+3] = value >> 24 & 0xFF;
-						}
-						break;
-				}
-			}
-
-			static uint8_t read8(uint32_t addr)
-			{
-				for (size_t i = 0; i < cpu.transactions.size(); i++)
-				{
-					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].addr) return cpu.transactions[i].data & 0xFF;
-					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].addr+1) return cpu.transactions[i].data >> 8 & 0xFF;
-					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].addr+2) return cpu.transactions[i].data >> 16 & 0xFF;
-					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].addr+3) return cpu.transactions[i].data >> 24 & 0xFF;
-				}
-
-				switch (addr & 0xFF000000)
-				{
-					case 0x00000000:
-						addr &= 0x3FFF;
-						return BIOS[addr];
-					case 0x02000000:
-						addr &= 0x3FFFF;
-						return EWRAM[addr];
-					case 0x03000000:
-						addr &= 0x7FFF;
-						return IWRAM[addr];
-					case 0x04000000:
-						addr &= 0x3FF;
-						return IO[addr];
-					case 0x05000000:
-						addr &= 0x3FF;
-						return PalRAM[addr];
-					case 0x06000000:
-						addr &= 0x17FFF;
-						return VRAM[addr];
-					case 0x07000000:
-						addr &= 0x3FF;
-						return OAM[addr];
-					case 0x08000000:
-					case 0x09000000:
-					case 0x0A000000:
-					case 0x0B000000:
-					case 0x0C000000:
-					case 0x0D000000:
-						addr &= 0x1FFFFFF;
-						return FlashROM[addr];
-					default:
-						if (addr >= 0x0E000000 && addr <= 0x0E00FFFF) return SRAM[addr & 0xFFFF];
-						return 0;
-				}
-			}
-			static uint16_t read16(uint32_t addr)
-			{
-				for (size_t i = 0; i < cpu.transactions.size(); i++)
-				{
-					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].addr) return cpu.transactions[i].data & 0xFFFF;
-					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].addr+2) return cpu.transactions[i].data >> 16 & 0xFFFF;
-
-					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].base_addr) return cpu.transactions[i].opcode & 0xFFFF;
-					if (cpu.transactions[i].kind != 2 && addr == cpu.transactions[i].base_addr+2) return cpu.transactions[i].opcode >> 16 & 0xFFFF;
-				}
-
-				return (read8(addr+1) << 8) | read8(addr);
-			}
-			static uint32_t read32(uint32_t addr)
-			{
-				for (size_t i = 0; i < cpu.transactions.size(); i++)
-				{
-					if (cpu.transactions[i].kind != 2)
-					{
-						if ((addr & ~0x03) == cpu.transactions[i].addr)
-							return cpu.transactions[i].data;
-						else if ((addr & ~0x03) == cpu.transactions[i].base_addr)
-							return cpu.transactions[i].opcode;
-					}
-				}
-
-				return (read8(addr+3) << 24) | (read8(addr+2) << 16) | (read8(addr+1) << 8) | read8(addr);
-			}
-
-			static void write8(uint32_t addr, uint8_t value)
-			{
-				/*for (size_t i = 0; i < cpu.transactions.size(); i++)
-				{
-					if (cpu.transactions[i].written) continue;
-					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr && (value == (cpu.transactions[i].data & 0xFF) || value == (cpu.transactions[i].data >> 24 & 0xFF))) {
-						cpu.transactions[i].written = true;
-						if (AGB::must_log) printf("written %02X at %08X\n", value, addr);
-					}
-					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+1 && (value == (cpu.transactions[i].data >> 8 & 0xFF) || value == (cpu.transactions[i].data >> 16 & 0xFF))) {
-						cpu.transactions[i].written = true;
-						if (AGB::must_log) printf("written %02X at %08X\n", value, addr);
-					}
-					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+2 && (value == (cpu.transactions[i].data >> 16 & 0xFF) || value == (cpu.transactions[i].data >> 8 & 0xFF))) {
-						cpu.transactions[i].written = true;
-						if (AGB::must_log) printf("written %02X at %08X\n", value, addr);
-					}
-					if (cpu.transactions[i].kind == 2 && addr == cpu.transactions[i].addr+3 && (value == (cpu.transactions[i].data >> 24 & 0xFF) || value == (cpu.transactions[i].data & 0xFF))) {
-						cpu.transactions[i].written = true;
-						if (AGB::must_log) printf("written %02X at %08X\n", value, addr);
-					}
-					if (cpu.transactions[i].written) return;
-				}*/
-
-				switch (addr & 0xFF000000)
-				{
-					// TO-DO: Verify if BIOS is read-only
-					/*case 0x00000000:
-						addr %= 0x4000;
-						BIOS[addr] = value;
-						break;*/
-
-					case 0x02000000:
-						addr &= 0x3FFFF;
-						EWRAM[addr] = value;
-						break;
-
-					case 0x03000000:
-						addr &= 0x7FFF;
-						IWRAM[addr] = value;
-						break;
-
-					case 0x04000000:
-						addr &= 0x3FF;
-						IO[addr] = value;
-						break;
-
-					case 0x05000000:
-						addr &= 0x3FF;
-						PalRAM[addr] = value;
-						break;
-
-					case 0x06000000:
-						if ((addr & 0xFFFFF) >= 0x18000) addr %= 0x8000;
-						else addr %= 0x18000;
-						VRAM[addr] = value;
-						break;
-
-					case 0x07000000:
-						addr &= 0x3FF;
-						OAM[addr] = value;
-						break;
-
-					default:
-						if (addr >= 0x0E000000 && addr <= 0x0E00FFFF)
-						{
-							addr &= 0xFFFF;
-							SRAM[addr & 0xFFFF] = value;
-						}
-						break;
-				}
-			}
-			static void write16(uint32_t addr, uint16_t value)
-			{
-				/*for (size_t i = 0; i < cpu.transactions.size(); i++)
-				{
-					if (cpu.transactions[i].written) continue;
-					if (cpu.transactions[i].kind == 2 && (addr & ~0x01) == cpu.transactions[i].addr && value == cpu.transactions[i].data) {
-						cpu.transactions[i].written = true;
-						if (AGB::must_log) printf("written %04X at %08X\n", value, addr);
-					}
-					if (cpu.transactions[i].written) return;
-				}*/
-
 				switch (addr & 0xFF000000)
 				{
 					case 0x02000000:
@@ -954,25 +650,46 @@ namespace Limeboy
 						IO[addr] = value & 0xFF;
 						IO[addr+1] = value >> 8 & 0xFF;
 
-						if (addr == 0x000)
+						if (update_reg)
 						{
-							ppu.BG[0].visible = (value & 0x0100) != 0;
-							ppu.BG[1].visible = (value & 0x0200) != 0;
-							ppu.BG[2].visible = (value & 0x0400) != 0;
-							ppu.BG[3].visible = (value & 0x0800) != 0;
-						}
-
-						if (addr == 0x202)
-						{
-							uint16_t IE = read16_raw(0x04000200);
-							uint16_t IF = read16_raw(0x04000202);
-							printf("[IRQ] IE: %04X, IF: %04X (16bit write)\n", IE, IF);
-
-							for (int i = 0; i < 14; i++)
+							if (addr == 0x000)
 							{
-								uint8_t flag = 1 << i;
-								if ((IE & flag) & (IF & flag)) {
-									cpu.execute_irq();
+								ppu.BG[0].visible = (value & 0x0100) != 0;
+								ppu.BG[1].visible = (value & 0x0200) != 0;
+								ppu.BG[2].visible = (value & 0x0400) != 0;
+								ppu.BG[3].visible = (value & 0x0800) != 0;
+							}
+
+							if (addr == 0x100 || addr == 0x104 || addr == 0x108 || addr == 0x10C)
+							{
+								printf("Timer%d write 16\n", (addr - 0x100) / 4);
+							}
+
+							if (addr == 0x102 || addr == 0x106 || addr == 0x10A || addr == 0x10E)
+							{
+								printf("Timer%d control write 16\n", (addr - 0x100) / 4);
+								uint8_t i = (addr - 0x102) >> 2;
+
+								timers.divisor[i] = (value & 3) == 3 ? 1024
+												  : (value & 3) == 2 ? 256
+												  : (value & 3) == 1 ? 64
+												  : 1;
+								timers.countup_timing[i] = (value & 0x04) != 0;
+								timers.active[i] = (value & 0x40) != 0;
+								timers.irq[i] = (value & 0x80) != 0;
+							}
+
+							if (addr == 0x202)
+							{
+								uint16_t IE = read16(0x04000200, false);
+								uint16_t IF = read16(0x04000202, false);
+								printf("[IRQ] IE: %04X, IF: %04X (16bit write)\n", IE, IF);
+
+								for (int i = 0; i < 14; i++)
+								{
+									uint8_t flag = 1 << i;
+									if ((IE & flag) & (IF & flag) && (IO[0x208] & 1) && !(cpu.CPSR & ARM7TDMI::fI))
+										cpu.enter_exception(0x18);
 								}
 							}
 						}
@@ -998,27 +715,11 @@ namespace Limeboy
 						break;
 
 					default:
-						if (addr >= 0x0E000000 && addr <= 0x0E00FFFF)
-						{
-							addr &= 0xFFFF;
-							SRAM[addr] = value & 0xFF;
-							SRAM[addr+1] = value >> 8 & 0xFF;
-						}
 						break;
 				}
 			}
-			static void write32(uint32_t addr, uint32_t value)
+			static void write32(uint32_t addr, uint32_t value, bool update_reg = true)
 			{
-				/*for (size_t i = 0; i < cpu.transactions.size(); i++)
-				{
-					if (cpu.transactions[i].written) continue;
-					if (cpu.transactions[i].kind == 2 && (addr & ~0x03) == cpu.transactions[i].addr && value == cpu.transactions[i].data) {
-						cpu.transactions[i].written = true;
-						if (AGB::must_log) printf("written %08X at %08X\n", value, addr);
-					}
-					if (cpu.transactions[i].written) return;
-				}*/
-
 				switch (addr & 0xFF000000)
 				{
 					case 0x02000000:
@@ -1044,39 +745,71 @@ namespace Limeboy
 						IO[addr+2] = value >> 16 & 0xFF;
 						IO[addr+3] = value >> 24 & 0xFF;
 
-						if (addr == 0x000)
+						if (update_reg)
 						{
-							ppu.BG[0].visible = (value & 0x0100) != 0;
-							ppu.BG[1].visible = (value & 0x0200) != 0;
-							ppu.BG[2].visible = (value & 0x0400) != 0;
-							ppu.BG[3].visible = (value & 0x0800) != 0;
-						}
-
-						if ((addr & 0xFFE) == 0x202)
-						{
-							uint16_t IE = read16_raw(0x04000200);
-							uint16_t IF = read16_raw(0x04000202);
-							printf("[IRQ] IE: %04X, IF: %04X (32bit write)\n", IE, IF);
-
-							for (int i = 0; i < 14; i++)
+							if (addr == 0x000)
 							{
-								uint8_t flag = 1 << i;
-								if ((IE & flag) & (IF & flag)) {
-									cpu.execute_irq();
+								ppu.BG[0].visible = (value & 0x0100) != 0;
+								ppu.BG[1].visible = (value & 0x0200) != 0;
+								ppu.BG[2].visible = (value & 0x0400) != 0;
+								ppu.BG[3].visible = (value & 0x0800) != 0;
+							}
+
+							if (addr == 0x100 || addr == 0x104 || addr == 0x108 || addr == 0x10C)
+							{
+								printf("Timer%d write 32\n", (addr - 0x100) / 4);
+
+								uint8_t i = (addr - 0x100) >> 2;
+								value >>= 16;
+
+								timers.divisor[i] = (value & 3) == 3 ? 1024
+												  : (value & 3) == 2 ? 256
+												  : (value & 3) == 1 ? 64
+												  : 1;
+								timers.countup_timing[i] = (value & 0x04) != 0;
+								timers.active[i] = (value & 0x40) != 0;
+								timers.irq[i] = (value & 0x80) != 0;
+							}
+
+							if (addr == 0x102 || addr == 0x106 || addr == 0x10A || addr == 0x10E)
+							{
+								printf("Timer%d control write 32\n", (addr - 0x100) / 4);
+								uint8_t i = (addr - 0x102) >> 2;
+
+								timers.divisor[i] = (value & 3) == 3 ? 1024
+												  : (value & 3) == 2 ? 256
+												  : (value & 3) == 1 ? 64
+												  : 1;
+								timers.countup_timing[i] = (value & 0x04) != 0;
+								timers.active[i] = (value & 0x40) != 0;
+								timers.irq[i] = (value & 0x80) != 0;
+							}
+
+							if ((addr & 0xFFE) == 0x202)
+							{
+								uint16_t IE = read16(0x04000200, false);
+								uint16_t IF = read16(0x04000202, false);
+								printf("[IRQ] IE: %04X, IF: %04X (32bit write)\n", IE, IF);
+
+								for (int i = 0; i < 14; i++)
+								{
+									uint8_t flag = 1 << i;
+									if ((IE & flag) & (IF & flag) && (IO[0x208] & 1) && !(cpu.CPSR & ARM7TDMI::fI))
+										cpu.enter_exception(0x18);
 								}
 							}
-						}
 
-						// DMA is written from smallest (0xB0) to largest (0xB3), highest to lowest priority (DMA0->3).
-						// Word count+control are treated as a single 32-bit register
-						if ((addr & 0xFE) == 0xB8)
-							dma_update(0);
-						if ((addr & 0xFE) == 0xC4)
-							dma_update(1);
-						if ((addr & 0xFE) == 0xD0)
-							dma_update(2);
-						if ((addr & 0xFE) == 0xDC)
-							dma_update(3);
+							// DMA is written from smallest (0xB0) to largest (0xB3), highest to lowest priority (DMA0->3).
+							// Word count+control are treated as a single 32-bit register
+							if ((addr & 0xFE) == 0xB8)
+								dma_update(0);
+							if ((addr & 0xFE) == 0xC4)
+								dma_update(1);
+							if ((addr & 0xFE) == 0xD0)
+								dma_update(2);
+							if ((addr & 0xFE) == 0xDC)
+								dma_update(3);
+						}
 						break;
 
 					case 0x05000000:
@@ -1105,29 +838,21 @@ namespace Limeboy
 						break;
 
 					default:
-						if (addr >= 0x0E000000 && addr <= 0x0E00FFFF)
-						{
-							addr &= 0xFFFF;
-							SRAM[addr] = value & 0xFF;
-							SRAM[addr+1] = value >> 8 & 0xFF;
-							SRAM[addr+2] = value >> 16 & 0xFF;
-							SRAM[addr+3] = value >> 24 & 0xFF;
-						}
 						break;
 				}
 			}
 
 			static void request_interrupt(uint16_t flag)
 			{
-				uint16_t IE = read16_raw(0x04000200);
-				uint16_t IF = read16_raw(0x04000202);
+				uint16_t IE = read16(0x04000200, false);
+				uint16_t IF = read16(0x04000202, false);
 
-				if ((read16_raw(0x04000208) & 1) // interrupts not disabled...
+				if ((IO[0x208] & 1) // interrupts not disabled...
 				 && (IE & flag)) // ...and corresponding flag is enabled
 				{
 					// then request interrupt
 					IF &= ~flag;
-					write16_raw(0x04000202, IF);
+					write16(0x04000202, IF, false);
 					// printf("requested interrupt %02X\n", flag);
 				}
 			}
@@ -1167,7 +892,84 @@ namespace Limeboy
 			}
 
 			void step();
+			void reset()
+			{
+				x_current = 0;
+				y_current = 0;
+
+				BG[0] = {0};
+				BG[1] = {0};
+				BG[2] = {0};
+				BG[3] = {0};
+			}
 		} ppu;
+
+		static inline struct Timers
+		{
+			uint16_t counter[4];
+			int divisor[4];
+			bool overflowed[4];
+			int cycles[4];
+			bool countup_timing[4];
+			bool irq[4];
+			bool active[4];
+
+			void reset()
+			{
+				active[0] = active[1] = active[2] = active[3] = false;
+				cycles[0] = cycles[1] = cycles[2] = cycles[3] = 0;
+				divisor[0] = divisor[1] = divisor[2] = divisor[3] = 1;
+				counter[0] = counter[1] = counter[2] = counter[3] = 0;
+			}
+
+			void increment(int i)
+			{
+				if (counter[i] == 0xFFFF)
+				{
+					printf("[TM%d] Overflow\n", i);
+					counter[i] = 0;
+					overflowed[i] = true;
+					if (irq[i])
+					{
+						AGB::bus.request_interrupt(i == 3 ? 0x40 : i == 2 ? 0x20 : i == 1 ? 0x10 : 0x08);
+					}
+				}
+				else
+					counter[i]++;
+
+				AGB::bus.write16(0x4000100 + (i << 2), counter[i], false);
+			}
+
+			void step()
+			{
+				for (int i = 0; i < 4; i++)
+				{
+					if (!active[i])
+						continue;
+
+					if (i > 0 && overflowed[i - 1] && countup_timing[i])
+					{
+						increment(i);
+						overflowed[i - 1] = false;
+					}
+					else
+					{
+						cycles[i]++;
+						if (cycles[i] >= divisor[i])
+						{
+							cycles[i] = 0;
+							increment(i);
+						}
+					}
+				}
+			}
+
+			Timers()
+			{
+				reset();
+			}
+		}
+		timers;
 
 		uint32_t *get_video() { return ppu.lcd; }
 		void set_keypad_input(uint16_t bit, bool set) { uint16_t reg = bus.read16(0x04000130); bus.write16(0x04000130, set ? (reg & ~bit) : (reg | bit)); }
@@ -1183,15 +985,29 @@ namespace Limeboy
 			cpu = ARM7TDMI();
 			cpu.reset();
 			cpu.register_set(ARM7TDMI::PC, 0x08000000); // skip BIOS boot sequence
+
+			// Clean volatile memory
+			memset(bus.EWRAM, 0, sizeof(bus.EWRAM));
+			memset(bus.IWRAM, 0, sizeof(bus.IWRAM));
+			memset(bus.IO, 0, sizeof(bus.IO));
+			memset(bus.PalRAM, 0, sizeof(bus.PalRAM));
+			memset(bus.VRAM, 0, sizeof(bus.VRAM));
+			memset(bus.OAM, 0, sizeof(bus.OAM));
+			memset(bus.SRAM, 0, sizeof(bus.SRAM));
+
 			bus.IO[0x300] = 0x01; // POSTFLG
 			bus.IO[0x204] = bus.IO[0x205] = 0; // WAITCNT
 			bus.IO[0x130] = bus.IO[0x131] = 0xFF; // KEYINPUT
+
+			ppu.reset();
+			timers.reset();
 		}
 
 		void step()
 		{
 			cpu.step();
 			ppu.step();
+			timers.step();
 		}
 
 		void run_frame()

@@ -82,8 +82,6 @@ void Limeboy::AGB::ARM7TDMI::arm_mul_mla(struct Pipeline &instr)
 	// Rd/Rm/Rs == R15 (MUL) set to unpredictable, ignored
 	// Rd/Rm/Rs/Rn == R15 (MLA) set to unpredictable, ignored
 	// Rd == Rm set to unpredictable, ignored
-	if (Rd == R15 || Rn == R15 || Rs == R15 || Rm == R15) register_unpredictable(15);
-	if (Rd == Rm) register_unpredictable(Rd);
 
 	if (A) CPU_LOG(AGB::must_log, instr.addr, "MLA%s%s R%d,R%d,R%d,R%d", ARM_COND_NAME, S ? "S" : "", Rm, Rs, Rn, Rd);
 	else CPU_LOG(AGB::must_log, instr.addr, "MUL%s%s R%d,R%d,R%d", ARM_COND_NAME, S ? "S" : "", Rm, Rs, Rd);
@@ -98,7 +96,6 @@ void Limeboy::AGB::ARM7TDMI::arm_mul_mla(struct Pipeline &instr)
 		CPSR_FLAG(fN, result & 0x80000000)
 		CPSR_FLAG(fZ, result == 0)
 		// fC (0x20000000) is set to unpredictable, ignored
-		unpredictable.CPSR = true;
 	}
 
 	int N_cycles;
@@ -121,10 +118,6 @@ void Limeboy::AGB::ARM7TDMI::arm_mull_mlal(struct Pipeline &instr)
 
 	// RdHi/RdLo/Rm/Rs == R15 set to unpredictable, ignored
 	// !(RdHi != RdLo != Rm) set to unpredictable, ignored
-	if (RdHi == R15 || RdLo == R15 || Rm == R15 || Rs == R15) register_unpredictable(15);
-	if (RdHi == RdLo) register_unpredictable(RdHi);
-	if (RdHi == Rm) register_unpredictable(RdHi);
-	if (RdLo == Rm) register_unpredictable(RdLo);
 
 	if (U) // Signed
 	{
@@ -152,7 +145,6 @@ void Limeboy::AGB::ARM7TDMI::arm_mull_mlal(struct Pipeline &instr)
 			CPSR_FLAG(fN, result & 0x8000000000000000)
 			CPSR_FLAG(fZ, result == 0)
 			// fC and fV set to unpredictable, ignored
-			unpredictable.CPSR = true;
 		}
 	}
 	else // Unsigned (completed)
@@ -181,7 +173,6 @@ void Limeboy::AGB::ARM7TDMI::arm_mull_mlal(struct Pipeline &instr)
 			CPSR_FLAG(fN, result & 0x8000000000000000)
 			CPSR_FLAG(fZ, result == 0)
 			// fC and fV set to unpredictable, ignored
-			unpredictable.CPSR = true;
 		}
 	}
 
@@ -201,29 +192,22 @@ void Limeboy::AGB::ARM7TDMI::arm_swp(struct Pipeline &instr)
 
 	// Rd/Rn/Rm == R15 set to unpredictable, ignored
 	// Rn == Rm or Rn == Rd set to unpredictable, ignored
-	if (Rd == R15 || Rn == R15 || Rm == R15) register_unpredictable(15);
-	if (Rn == Rm || Rn == Rd) register_unpredictable(Rn);
 
+	CPU_LOG(AGB::must_log, instr.addr, "SWP%s%s R%d,R%d,[R%d]", ARM_COND_NAME, B ? "B" : "", Rd, Rm, Rn);
 	uint32_t address = register_read(Rn);
 	if (B)
 	{
-		CPU_LOG(AGB::must_log, instr.addr, "SWP%sB R%d,R%d,[R%d]", ARM_COND_NAME, Rd, Rm, Rn);
 		uint8_t prev = AGB::bus.read8(address);
 		AGB::bus.write8(address, register_read(Rm));
-
 		register_set(Rd, prev);
 	}
 	else
 	{
-		CPU_LOG(AGB::must_log, instr.addr, "SWP%s R%d,R%d,[R%d]", ARM_COND_NAME, Rd, Rm, Rn);
 		uint32_t prev = AGB::bus.read32(address);
+		for (uint8_t i = 0; i < ((address & 3) * 4); i++)
+			prev = ((prev & 1) << 31) | (prev >> 1);
+
 		AGB::bus.write32(address, register_read(Rm));
-
-		if (address & 0b11) {
-			for (uint8_t i = 0; i < (address & 0b11); i++)
-				prev = ((prev & 0xFFFFFF00) >> 8) | ((prev & 0xFF) << 24);
-		}
-
 		register_set(Rd, prev);
 	}
 
@@ -234,16 +218,10 @@ void Limeboy::AGB::ARM7TDMI::arm_swi(struct Pipeline &instr)
 {
 	CPU_LOG(AGB::must_log, instr.addr, "SWI%s %06X", ARM_COND_NAME, instr.word & 0xFFFFFF);
 
-	// ARM Architecture Manual procedure, GBA hardware might be different?
-	// Switch to supervisor mode in CPSR, bank-swap R14 and SPSR with address of following instruction and current CPSR
-	R14_svc = instr.addr + 4;
-	SPSR_svc = CPSR;
-	CPSR &= ~SystemMode;
-	CPSR |= SupervisorMode;
-	CPSR |= fI;
-	R[15] = 0x08; // switch PC to SWI vector
+	enter_exception(0x08);
 
 	cycles += S_CYCLE(2) + N_CYCLE(1);
+	pipeline_needs_flush = true;
 }
 
 void Limeboy::AGB::ARM7TDMI::arm_ldr_str(struct Pipeline &instr)
@@ -284,12 +262,8 @@ void Limeboy::AGB::ARM7TDMI::arm_ldr_str(struct Pipeline &instr)
 
 	#define LDR_STR_INDEX 	{ \
 								if (U) address += offset; else address -= offset; \
-								if (!P || W) \
-								{ \
-									/* Rd == Rn is unpredictable, ignored */ \
-									if (Rn == Rd) register_unpredictable(Rn); \
-									register_set(Rn, address); \
-								} \
+								if (!P || W) register_set(Rn, address); \
+								/* Rd == Rn is unpredictable, ignored */ \
 							}
 
 	// P = Pre-indexing of offset
@@ -299,7 +273,6 @@ void Limeboy::AGB::ARM7TDMI::arm_ldr_str(struct Pipeline &instr)
 	if (L)
 	{
 		// R15 as Rd and non-word-aligned is unpredictable, ignored
-		if (Rd == R15 || (address & 0b11)) register_unpredictable(15);
 
 		if (B)
 		{
@@ -307,10 +280,12 @@ void Limeboy::AGB::ARM7TDMI::arm_ldr_str(struct Pipeline &instr)
 		}
 		else
 		{
-			uint32_t value = AGB::bus.read32(address);
-			for (uint8_t i = 0; i < (address & 0b11); i++) { value = ((value & 0xFFFFFF00) >> 8) | ((value & 0xFF) << 24); }
+			uint32_t value = AGB::bus.read32(address & ~3);
+			for (uint8_t i = 0; i < ((address & 3) * 4); i++)
+				value = ((value & 1) << 31) | (value >> 1);
+
+			if (Rd == R15) value &= ~3;
 			register_set(Rd, value);
-			if (Rd == R15) R[15] &= 0xFFFFFFFC; // ARMv4 behaviour, v5 and above use 0xFFFFFFFE mask and remaining bit is written to T flag
 		}
 	}
 
@@ -320,7 +295,7 @@ void Limeboy::AGB::ARM7TDMI::arm_ldr_str(struct Pipeline &instr)
 		if (B)
 			AGB::bus.write8(address, register_read(Rd) & 0xFF);
 		else
-			AGB::bus.write32(address & 0xFFFFFFFC, register_read(Rd));
+			AGB::bus.write32(address, register_read(Rd));
 	}
 
 	// !P = Post-indexing of offset. This always writes back the modified base to Rn and W is treated as "force non-privileged memory access" bit T
@@ -360,7 +335,6 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 
 		cycles += I_CYCLE(1);
 	}
-	if (Rd == R15) unpredictable.CPSR = true;
 
 	// Perform the actual operation
 	switch (op)
@@ -534,6 +508,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 				register_set(Rd, operand2);
 				if (Rd == R15)
 				{
+					R[15] &= ~3;
 					cycles += S_CYCLE(1) + N_CYCLE(1);
 					pipeline_needs_flush = true;
 				}
@@ -602,8 +577,8 @@ void Limeboy::AGB::ARM7TDMI::arm_mrs(struct Pipeline &instr)
 	uint8_t Rd = instr.word >> 12 & 0xF;
 	CPU_LOG(AGB::must_log, instr.addr, "MRS%s R%d,%s", ARM_COND_NAME, Rd, R_bit ? "SPSR" : "CPSR");
 
-	if (Rd == R15 || (instr.word & 0xFFF) != 0x000 || (instr.word & 0xF0000) != 0xF0000) register_unpredictable(Rd);
-	if ((CPSR & SystemMode) == SystemMode || (CPSR & SystemMode) == UserMode) register_unpredictable(Rd);
+	// Rd == R15 is unpredictable, ignored
+	// Executing in system or user mode (i.e. banked SPSR not present) is unpredictable, ignored
 
 	register_set(Rd, R_bit ? register_read(SPSR) : CPSR);
 
@@ -645,8 +620,7 @@ void Limeboy::AGB::ARM7TDMI::arm_msr(struct Pipeline &instr)
 	}
 	else
 	{
-		if ((value & fT) != (CPSR & fT)) { unpredictable.CPSR = true; register_unpredictable(15); }
-
+		// Executing in system or user mode (i.e. SPSR not present) is unpredictable, ignored
 		if (f) { CPSR &= ~0xFF000000; CPSR |= (value & 0xFF000000); }
 		if (s && (CPSR & SystemMode) != UserMode) { CPSR &= ~0x00FF0000; CPSR |= (value & 0x00FF0000); } // i.e. non-privileged
 		if (x && (CPSR & SystemMode) != UserMode) { CPSR &= ~0x0000FF00; CPSR |= (value & 0x0000FF00); }
@@ -689,18 +663,13 @@ void Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh(struct Pipeline &instr)
 		if (P) sprintf(offset_log, "[R%d,#%d]%s", Rn, offset, W ? "!" : "");
 		else   sprintf(offset_log, "[R%d],#%d", Rn, offset);
 	}
-	if (Rd == R15) register_unpredictable(Rd);
 
 	CPU_LOG(AGB::must_log, instr.addr, "%s%s%s%s R%d,%s", L ? "LDR" : "STR", ARM_COND_NAME, S && H ? "SH" : S && !H ? "SB" : !S && H ? "H" : "??", !P && W ? "T" : "", Rd, offset_log);
 
 	#define LDRH_STRH_LDRSB_LDRSH_INDEX { \
 											if (U) address += offset; else address -= offset; \
-											if (!P || W) \
-											{ \
-												/* Rd == Rn is unpredictable, ignored */ \
-												if (Rn == Rd) register_unpredictable(Rn); \
-												register_set(Rn, address); \
-											} \
+											if (!P || W) register_set(Rn, address); \
+											/* Rd == Rn is unpredictable, ignored */ \
 										}
 
 	// P = Pre-indexing of offset
@@ -710,14 +679,11 @@ void Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh(struct Pipeline &instr)
 	if (L)
 	{
 		// R15 as Rd is unpredictable, ignored
-		if (Rd == R15) register_unpredictable(Rd);
 		uint32_t value;
 
 		if (H) // LDRH, LDRSH
 		{
 			// non-halfword-aligned is unpredictable, ignored
-			if (address & 1) register_unpredictable(Rd);
-
 			value = AGB::bus.read16(address);
 			if (S && (value & 0x8000)) value |= 0xFFFF0000;
 			register_set(Rd, value);
@@ -736,14 +702,9 @@ void Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh(struct Pipeline &instr)
 	{
 		// R15 as Rd is unpredictable, ignored
 		// (!L && S) is unpredictable, ignored
-		// (address & 1) is unpredictable, ignored
-		if (Rd == R15) register_unpredictable(Rd);
-		if (!L && S) register_unpredictable(Rd);
 
 		uint32_t halfword_value = register_read(Rd, 4) & 0xFFFF;
 		AGB::bus.write16(address, halfword_value);
-
-		// if (H && (address & 1)) CPU_LOG(AGB::must_log, instr.addr, "Warning: address is not halfword aligned");
 	}
 
 	// !P = Post-indexing of offset
@@ -779,7 +740,6 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 		(instr.word & 0x8000) != 0
 	};
 	char Rlist_log[64];
-	if (Rn == R15) register_unpredictable(15);
 
 	uint32_t Rn_data = register_read(Rn);
 	uint32_t address = 0;
@@ -863,6 +823,7 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 
 	CPU_LOG(AGB::must_log, instr.addr, "%sM%s%s%s R%d%s,{%s}%s", L ? "LD" : "ST", ARM_COND_NAME, P ? "P" : "", U ? "U" : "", Rn, W ? "!" : "", Rlist_log, S ? "^" : "");
 
+	// L = LDM
 	if (L)
 	{
 		if (S)
@@ -880,15 +841,10 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 						if ((CPSR & SystemMode) != SystemMode && (CPSR & SystemMode) != UserMode)
 							CPSR = register_read(SPSR);
 
-						register_unpredictable(15);
 						reg_data &= (CPSR & fT) ? 0xFFFFFFFE : 0xFFFFFFFC; // ARMv4T and above set to 0xFFFFFFFE if T bit is 1, otherwise 0xFFFFFFFC
 					}
 
 					R[i] = reg_data;
-
-					// if (Rn == R15) unpredictable.R[i] = true;
-					// if ((CPSR & SystemMode) == SystemMode || (CPSR & SystemMode) == UserMode) register_unpredictable(i);
-					// if ((CPSR & SystemMode) == SystemMode || (CPSR & SystemMode) == UserMode) unpredictable.R[i] = true;
 				}
 			}
 		}
@@ -902,25 +858,22 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 					address += 4;
 
 					if (i == 15)
-					{
-						register_unpredictable(15);
 						reg_data &= 0xFFFFFFFC; // ARMv5 and above sets to 0xFFFFFFFE, T bit to (reg_data & 1)
-					}
 
 					register_set(i, reg_data);
 
-					// if (Rn == R15) register_unpredictable(i);
 				}
 			}
 		}
 	}
+
+	// !L = STM
 	else
 	{
 		for (int i = 0; i < 16; i++)
 		{
 			if (Rlist[i])
 			{
-				if (S && W) register_unpredictable(Rn);
 				uint32_t reg_data = S ? R[i] : register_read(i, 4);
 				AGB::bus.write32(address, reg_data);
 				address += 4;

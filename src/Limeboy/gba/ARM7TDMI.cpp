@@ -177,98 +177,6 @@ void Limeboy::AGB::ARM7TDMI::execute()
 	}
 }
 
-void Limeboy::AGB::ARM7TDMI::register_unpredictable(int index)
-{
-	switch (CPSR & 0b11111)
-	{
-		default:
-		case SystemMode:
-		case UserMode:
-			switch (index)
-			{
-				default:
-					unpredictable.R[index] = true;
-					break;
-
-				case A7TDMI_Regs::R13:
-				case A7TDMI_Regs::SP:
-					unpredictable.R[13] = true;
-					break;
-
-				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: unpredictable.R[14] = true; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: unpredictable.R[15] = true; break;
-
-				case A7TDMI_Regs::SPSR: return;
-			}
-			break;
-
-		case FIQMode:
-			switch (index)
-			{
-				default: unpredictable.R[index] = true; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: unpredictable.R[15] = true; break;
-
-				case A7TDMI_Regs::R8: unpredictable.R8_fiq = true; break;
-				case A7TDMI_Regs::R9: unpredictable.R9_fiq = true; break;
-				case A7TDMI_Regs::R10: unpredictable.R10_fiq = true; break;
-				case A7TDMI_Regs::R11: unpredictable.R11_fiq = true; break;
-				case A7TDMI_Regs::R12: unpredictable.R12_fiq = true; break;
-				case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: unpredictable.R13_fiq = true; break;
-				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: unpredictable.R14_fiq = true; break;
-				case A7TDMI_Regs::SPSR: unpredictable.SPSR_fiq = true; break;
-			}
-			break;
-
-		case SupervisorMode:
-			switch (index)
-			{
-				default: unpredictable.R[index] = true; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: unpredictable.R[15] = true; break;
-
-				case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: unpredictable.R13_svc = true; break;
-				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: unpredictable.R14_svc = true; break;
-				case A7TDMI_Regs::SPSR: unpredictable.SPSR_svc = true; break;
-			}
-			break;
-
-		case AbortMode:
-			switch (index)
-			{
-				default: unpredictable.R[index] = true; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: unpredictable.R[15] = true; break;
-
-				case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: unpredictable.R13_abt = true; break;
-				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: unpredictable.R14_abt = true; break;
-				case A7TDMI_Regs::SPSR: unpredictable.SPSR_abt = true; break;
-			}
-			break;
-
-		case IRQMode:
-			switch (index)
-			{
-				default: unpredictable.R[index] = true; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: unpredictable.R[15] = true; break;
-
-				case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: unpredictable.R13_irq = true; break;
-				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: unpredictable.R14_irq = true; break;
-				case A7TDMI_Regs::SPSR: unpredictable.SPSR_irq = true; break;
-			}
-			break;
-
-		case UndefinedMode:
-			switch (index)
-			{
-				default: unpredictable.R[index] = true; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: unpredictable.R[15] = true; break;
-
-				case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: unpredictable.R13_und = true; break;
-				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: unpredictable.R14_und = true; break;
-				case A7TDMI_Regs::SPSR: unpredictable.SPSR_und = true; break;
-			}
-			break;
-	}
-}
-
 uint32_t Limeboy::AGB::ARM7TDMI::register_read(int index, int pc_offset)
 {
 	switch (CPSR & 0b11111)
@@ -372,7 +280,7 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 					break;
 
 				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: R[14] = value; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & 0xFFFFFFFE; pipeline_needs_flush = true; break;
+				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ~1; pipeline_needs_flush = true; break;
 
 				case A7TDMI_Regs::SPSR: return;
 			}
@@ -382,7 +290,7 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 			switch (index)
 			{
 				default: R[index] = value; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & 0xFFFFFFFE; break;
+				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ~1; pipeline_needs_flush = true; break;
 
 				case A7TDMI_Regs::R8: R8_fiq = value; break;
 				case A7TDMI_Regs::R9: R9_fiq = value; break;
@@ -399,7 +307,7 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 			switch (index)
 			{
 				default: R[index] = value; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & 0xFFFFFFFE; break;
+				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ~1; pipeline_needs_flush = true; break;
 
 				case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: R13_svc = value; break;
 				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: R14_svc = value; break;
@@ -411,7 +319,7 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 			switch (index)
 			{
 				default: R[index] = value; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & 0xFFFFFFFE; break;
+				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ~1; pipeline_needs_flush = true; break;
 
 				case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: R13_abt = value; break;
 				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: R14_abt = value; break;
@@ -423,7 +331,7 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 			switch (index)
 			{
 				default: R[index] = value; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & 0xFFFFFFFE; break;
+				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ~1; pipeline_needs_flush = true; break;
 
 				case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: R13_irq = value; break;
 				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: R14_irq = value; break;
@@ -435,7 +343,7 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 			switch (index)
 			{
 				default: R[index] = value; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & 0xFFFFFFFE; break;
+				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ~1; pipeline_needs_flush = true; break;
 
 				case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: R13_und = value; break;
 				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: R14_und = value; break;
@@ -447,7 +355,7 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 
 void Limeboy::AGB::ARM7TDMI::arm_shift_reg(uint8_t opcode, uint8_t Rm, uint32_t &value, bool &carry_out)
 {
-	uint8_t amount = (opcode & 1) ? register_read(opcode >> 4 & 0xF, 0) & 0xFF // bottom byte of Rs
+	uint8_t amount = (opcode & 1) ? register_read(opcode >> 4 & 0xF, 0) & 0xFF // bottom byte of Rs (unpredictable if R15/PC)
 								  : opcode >> 3 & 0x1F; // 5-bit unsigned integer
 
 	switch (opcode & 0b111)
@@ -538,8 +446,6 @@ void Limeboy::AGB::ARM7TDMI::arm_shift_reg(uint8_t opcode, uint8_t Rm, uint32_t 
 				carry_out = value & (1 << (32 - amount));
 				for (uint8_t i = 0; i < amount; i++) { value <<= 1; }
 			}
-			if ((opcode >> 4 & 0xF) == R15)
-				register_unpredictable(15);
 			break;
 
 		// Logical shift right (by reg)
@@ -565,8 +471,6 @@ void Limeboy::AGB::ARM7TDMI::arm_shift_reg(uint8_t opcode, uint8_t Rm, uint32_t 
 				carry_out = value & (1 << (amount - 1));
 				for (uint8_t i = 0; i < amount; i++) { value >>= 1; }
 			}
-			if ((opcode >> 4 & 0xF) == R15)
-				register_unpredictable(15);
 			break;
 
 		// Arithmetic shift right (by reg)
@@ -589,8 +493,6 @@ void Limeboy::AGB::ARM7TDMI::arm_shift_reg(uint8_t opcode, uint8_t Rm, uint32_t 
 					value = (value >> 1) | (value & 0x80000000);
 				}
 			}
-			if ((opcode >> 4 & 0xF) == R15)
-				register_unpredictable(15);
 			break;
 
 		// Rotate right (by reg)
@@ -605,8 +507,6 @@ void Limeboy::AGB::ARM7TDMI::arm_shift_reg(uint8_t opcode, uint8_t Rm, uint32_t 
 				carry_out = value & (1 << (amount - 1));
 				for (uint8_t i = 0; i < amount; i++) value = ((value & 0xFFFFFFFE) >> 1) | ((value & 1) << 31);
 			}
-			if ((opcode >> 4 & 0xF) == R15)
-				register_unpredictable(15);
 			break;
 	}
 }
