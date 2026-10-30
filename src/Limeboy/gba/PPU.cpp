@@ -87,47 +87,27 @@ void Limeboy::AGB::PPU::step()
 				uint8_t b = ((color >> 10 & 0x1F) * 255) / 31;
 				lcd[pos] = (r << 24) | (g << 16) | (b << 8) | 0xFF;
 
-				for (int i = 0; i < 4; i++)
+				BG[0].affine = false;
+				BG[1].affine = false;
+				BG[2].affine = false;
+				BG[3].affine = false;
+
+				BG[0].visible = DISPCNT >> 8 & 1;
+				BG[1].visible = DISPCNT >> 9 & 1;
+				BG[2].visible = DISPCNT >> 10 & 1;
+				BG[3].visible = DISPCNT >> 11 & 1;
+
+				for (int i = 3; i >= 0; i--)
 				{
-					uint16_t BGxCNT = AGB::bus.read16(0x04000008 + (i<<1), false);
-					BG[i].affine = (i == 2 && mode >= 1) || (i == 3 && mode == 2);
-					BG[i].visible = DISPCNT >> (8+i) & 1;
-
-					BG[i].priority = BGxCNT & 0b11;
-					BG[i].tile_block = BGxCNT >> 2 & 0b11;
-					BG[i].mosaic = BGxCNT >> 6 & 1;
-					BG[i].is_8bit = BGxCNT >> 7 & 1;
-					BG[i].map_block = BGxCNT >> 8 & 0x1F;
-					BG[i].wraparound = BGxCNT >> 13 & 1;
-					BG[i].offset_x = AGB::bus.read16(0x04000010 + (i<<1), false);
-					BG[i].offset_y = AGB::bus.read16(0x04000012 + (i<<1), false);
-					switch (BGxCNT >> 14 & 0b11)
-					{
-						default:
-						case 0b00:
-							BG[i].map_w = BG[i].map_h = 32;
-							break;
-
-						case 0b01:
-							BG[i].map_w = 64;
-							BG[i].map_h = 32;
-							break;
-
-						case 0b10:
-							BG[i].map_w = 32;
-							BG[i].map_h = 64;
-							break;
-
-						case 0b11:
-							BG[i].map_w = BG[i].map_h = 64;
-							break;
-					}
+					if (BG[0].visible && BG[0].priority == i)
+						BG[0].draw_mode0(x_current >> 2, y_current);
+					if (BG[1].visible && BG[1].priority == i)
+						BG[1].draw_mode0(x_current >> 2, y_current);
+					if (BG[2].visible && BG[2].priority == i)
+						BG[2].draw_mode0(x_current >> 2, y_current);
+					if (BG[3].visible && BG[3].priority == i)
+						BG[3].draw_mode0(x_current >> 2, y_current);
 				}
-
-				if (BG[3].visible) BG[3].draw_mode0(x_current >> 2, y_current);
-				if (BG[2].visible) BG[2].draw_mode0(x_current >> 2, y_current);
-				if (BG[1].visible) BG[1].draw_mode0(x_current >> 2, y_current);
-				if (BG[0].visible) BG[0].draw_mode0(x_current >> 2, y_current);
 				break;
 			}
 
