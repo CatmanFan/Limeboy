@@ -234,8 +234,7 @@ void Limeboy::AGB::ARM7TDMI::arm_ldr_str(struct Pipeline &instr)
 	bool U = instr.word >> 23 & 1;
 	bool P = instr.word >> 24 & 1;
 	bool I = instr.word >> 25 & 1;
-	uint32_t address = register_read(Rn);
-	uint32_t offset;
+	uint32_t address = register_read(Rn), offset = 0;
 	char offset_log[32];
 
 	// Read offset value and print disassembly
@@ -243,8 +242,7 @@ void Limeboy::AGB::ARM7TDMI::arm_ldr_str(struct Pipeline &instr)
 	{
 		// I = Uses register offset
 		uint8_t Rm = instr.word & 0xF;
-		bool carry_out;
-		arm_shift_reg(instr.word >> 4 & 0xFF, Rm, offset, carry_out);
+		arm_shift_reg_ldr_str(offset, instr.word >> 4 & 0xFF, Rm);
 
 		if (P) sprintf(offset_log, "[R%d,%sR%d]%s", Rn, U ? "+" : "-", Rm, W ? "!" : "");
 		else   sprintf(offset_log, "[R%d],%sR%d", Rn, U ? "+" : "-", Rm);
@@ -260,32 +258,27 @@ void Limeboy::AGB::ARM7TDMI::arm_ldr_str(struct Pipeline &instr)
 
 	CPU_LOG(AGB::must_log, instr.addr, "%s%s%s%s R%d,%s", L ? "LDR" : "STR", ARM_COND_NAME, B ? "B" : "", !P && W ? "T" : "", Rd, offset_log);
 
-	#define LDR_STR_INDEX 	{ \
-								if (U) address += offset; else address -= offset; \
-								if (!P || W) register_set(Rn, address); \
-								/* Rd == Rn is unpredictable, ignored */ \
-							}
-
 	// P = Pre-indexing of offset
-	if (P) LDR_STR_INDEX
+	if (P)
+		address = U ? address + offset : address - offset;
 
 	// L = LDR: Load register from memory
 	if (L)
 	{
-		// R15 as Rd and non-word-aligned is unpredictable, ignored
-
 		if (B)
-		{
 			register_set(Rd, AGB::bus.read8(address));
-		}
 		else
 		{
 			uint32_t value = AGB::bus.read32(address & ~3);
-			for (uint8_t i = 0; i < ((address & 3) * 4); i++)
-				value = ((value & 1) << 31) | (value >> 1);
+			uint16_t amount = ((address & 3) << 3) & 31;
+			value = (value >> amount) | (value << (32 - amount));
 
-			if (Rd == R15) value &= ~3;
-			register_set(Rd, value);
+			if (Rd == R15) {
+				// ARMv4 behaviour
+				R[15] = value & ~3;
+				pipeline_needs_flush = true;
+			} else
+				register_set(Rd, value);
 		}
 	}
 
@@ -293,14 +286,17 @@ void Limeboy::AGB::ARM7TDMI::arm_ldr_str(struct Pipeline &instr)
 	else
 	{
 		if (B)
-			AGB::bus.write8(address, register_read(Rd) & 0xFF);
+			AGB::bus.write8(address, register_read(Rd, 4) & 0xFF);
 		else
-			AGB::bus.write32(address, register_read(Rd));
+			AGB::bus.write32(address & ~3, register_read(Rd, 4));
 	}
 
 	// !P = Post-indexing of offset. This always writes back the modified base to Rn and W is treated as "force non-privileged memory access" bit T
-	if (!P) LDR_STR_INDEX
-	#undef LDR_STR_INDEX
+	if (!P)
+		address = U ? address + offset : address - offset;
+
+	if ((!P || W) && Rd != Rn)
+		register_set(Rn, address);
 
 	cycles += S_CYCLE(Rd == R15 ? 2 : 1) + N_CYCLE(Rd == R15 ? 2 : 1) + I_CYCLE(1);
 }
@@ -314,23 +310,25 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 	uint8_t op = instr.word >> 21 & 0xF;
 	uint32_t operand2;
 	char operand_log[12];
-	bool carry_out = false;
+	bool carry_out = CPSR & fC;
 	uint8_t pc_increment = 0;
 
 	if (I)
 	{
 		operand2 = instr.word & 0xFF;
 		uint8_t amount = instr.word >> 8 & 0xF;
-		if (amount == 32) amount = 0;
-		for (uint8_t i = 0; i < amount; i++) operand2 = ((operand2 & 0b11111111111111111111111111111100) >> 2) | ((operand2 & 0b11) << 30);
-		carry_out = amount == 0 ? (CPSR & fC) : (operand2 & 0x80000000);
+		for (uint8_t i = 0; i < amount*2; i++)
+		{
+			carry_out = operand2 & 1;
+			operand2 = ((operand2 & 0xFFFFFFFE) >> 1) | ((operand2 & 1) << 31);
+		}
 		sprintf(operand_log, "#%u", operand2);
 	}
 	else
 	{
 		pc_increment = 4;
 		uint8_t Rm = instr.word & 0xF;
-		arm_shift_reg(instr.word >> 4 & 0xFF, Rm, operand2, carry_out);
+		arm_shift_reg_alu(operand2, carry_out, instr.word >> 4 & 0xFF, Rm);
 		sprintf(operand_log, "R%d", Rm);
 
 		cycles += I_CYCLE(1);
@@ -361,10 +359,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 				if (op != 0b1000) {
 					register_set(Rd, result);
 					if (Rd == R15)
-					{
 						cycles += S_CYCLE(1) + N_CYCLE(1);
-						pipeline_needs_flush = true;
-					}
 				}
 			}
 			break;
@@ -386,10 +381,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 				if (op != 0b1001) {
 					register_set(Rd, result);
 					if (Rd == R15)
-					{
 						cycles += S_CYCLE(1) + N_CYCLE(1);
-						pipeline_needs_flush = true;
-					}
 				}
 			}
 			break;
@@ -419,10 +411,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 				if (op != 0b1011) {
 					register_set(Rd, (uint32_t)result);
 					if (Rd == R15)
-					{
 						cycles += S_CYCLE(1) + N_CYCLE(1);
-						pipeline_needs_flush = true;
-					}
 				}
 			}
 			break;
@@ -472,10 +461,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 				if (op != 0b1010) {
 					register_set(Rd, result);
 					if (Rd == R15)
-					{
 						cycles += S_CYCLE(1) + N_CYCLE(1);
-						pipeline_needs_flush = true;
-					}
 				}
 			}
 			break;
@@ -487,10 +473,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 
 				register_set(Rd, result);
 				if (Rd == R15)
-				{
 					cycles += S_CYCLE(1) + N_CYCLE(1);
-					pipeline_needs_flush = true;
-				}
 
 				if (S && Rd == R15)
 					CPSR = register_read(SPSR);
@@ -507,11 +490,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 			{
 				register_set(Rd, operand2);
 				if (Rd == R15)
-				{
-					R[15] &= ~3;
 					cycles += S_CYCLE(1) + N_CYCLE(1);
-					pipeline_needs_flush = true;
-				}
 
 				if (S && Rd == R15)
 					CPSR = register_read(SPSR);
@@ -530,10 +509,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 
 				register_set(Rd, result);
 				if (Rd == R15)
-				{
 					cycles += S_CYCLE(1) + N_CYCLE(1);
-					pipeline_needs_flush = true;
-				}
 
 				if (S && Rd == R15)
 					CPSR = register_read(SPSR);
@@ -552,10 +528,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 
 				register_set(Rd, result);
 				if (Rd == R15)
-				{
 					cycles += S_CYCLE(1) + N_CYCLE(1);
-					pipeline_needs_flush = true;
-				}
 
 				if (S && Rd == R15)
 					CPSR = register_read(SPSR);
@@ -741,10 +714,11 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 	};
 	char Rlist_log[64];
 
-	uint32_t Rn_data = register_read(Rn);
+	uint32_t Rn_data = register_read(Rn, 0);
 	uint32_t address = 0;
 	uint32_t address_end = 0;
-	
+
+	// Print to Rlist_log and calculate set_bits
 	int set_bits = 0;
 	{
 		bool Rlist_log_first = true;
@@ -766,62 +740,24 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 		}
 	}
 
-	if (P && U)
-	{
+	if (P && U) {
 		address = Rn_data + 4;
 		address_end = Rn_data + (set_bits << 2);
 	}
-	else if (!P && U)
-	{
+	else if (!P && U) {
 		address = Rn_data;
 		address_end = Rn_data + (set_bits << 2) - 4;
 	}
-	else if (P && !U)
-	{
+	else if (P && !U) {
 		address = Rn_data - (set_bits << 2);
 		address_end = Rn_data - 4;
 	}
-	else
-	{
+	else {
 		address = Rn_data - (set_bits << 2) + 4;
 		address_end = Rn_data;
 	}
 
-	if (W)
-	{
-		if (U)
-		{
-			uint32_t adjusted = Rn_data + (set_bits << 2);
-			if (S)
-			{
-				// Write to user mode register directly
-				R[Rn] = adjusted;
-				if (Rn == R15)
-				{
-					R[Rn] &= 0xFFFFFFFE;
-					pipeline_needs_flush = true;
-				}
-			}
-			else register_set(Rn, adjusted);
-		}
-		else
-		{
-			uint32_t adjusted = Rn_data - (set_bits << 2);
-			if (S)
-			{
-				// Write to user mode register directly
-				R[Rn] = adjusted;
-				if (Rn == R15)
-				{
-					R[Rn] &= 0xFFFFFFFE;
-					pipeline_needs_flush = true;
-				}
-			}
-			else register_set(Rn, adjusted);
-		}
-	}
-
-	CPU_LOG(AGB::must_log, instr.addr, "%sM%s%s%s R%d%s,{%s}%s", L ? "LD" : "ST", ARM_COND_NAME, P ? "P" : "", U ? "U" : "", Rn, W ? "!" : "", Rlist_log, S ? "^" : "");
+	CPU_LOG(AGB::must_log, instr.addr, "%sM%s%s%s R%d%s,{%s}%s", L ? "LD" : "ST", ARM_COND_NAME, P ? "B" : "A", U ? "I" : "D", Rn, W ? "!" : "", Rlist_log, S ? "^" : "");
 
 	// L = LDM
 	if (L)
@@ -842,6 +778,7 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 							CPSR = register_read(SPSR);
 
 						reg_data &= (CPSR & fT) ? 0xFFFFFFFE : 0xFFFFFFFC; // ARMv4T and above set to 0xFFFFFFFE if T bit is 1, otherwise 0xFFFFFFFC
+						pipeline_needs_flush = true;
 					}
 
 					R[i] = reg_data;
@@ -861,7 +798,6 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 						reg_data &= 0xFFFFFFFC; // ARMv5 and above sets to 0xFFFFFFFE, T bit to (reg_data & 1)
 
 					register_set(i, reg_data);
-
 				}
 			}
 		}
@@ -874,8 +810,8 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 		{
 			if (Rlist[i])
 			{
-				uint32_t reg_data = S ? R[i] : register_read(i, 4);
-				AGB::bus.write32(address, reg_data);
+				uint32_t reg_data = S ? R[i] : register_read(i);
+				AGB::bus.write32(address & ~3, reg_data);
 				address += 4;
 			}
 		}
@@ -884,5 +820,18 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 	if (address_end != address - 4)
 	{
 		// assert false or warn?
+	}
+
+	if (W)
+	{
+		uint32_t adjusted = U ? Rn_data + (set_bits << 2) : Rn_data - (set_bits << 2);
+
+		if (!(Rn == 15 && Rlist[15]))
+		{
+			if (S)
+				R[Rn] = adjusted; // Write to user mode register directly
+			else
+				register_set(Rn, adjusted);
+		}
 	}
 }

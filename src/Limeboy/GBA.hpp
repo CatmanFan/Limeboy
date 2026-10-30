@@ -25,22 +25,22 @@ namespace Limeboy
 
 			enum A7TDMI_Regs
 			{
-				R0,
-				R1,
-				R2,
-				R3,
-				R4,
-				R5,
-				R6,
-				R7,
-				R8,
-				R9,
-				R10,
-				R11,
-				R12,
-				R13,
-				R14,
-				R15,
+				R0 = 0,
+				R1 = 1,
+				R2 = 2,
+				R3 = 3,
+				R4 = 4,
+				R5 = 5,
+				R6 = 6,
+				R7 = 7,
+				R8 = 8,
+				R9 = 9,
+				R10 = 10,
+				R11 = 11,
+				R12 = 12,
+				R13 = 13,
+				R14 = 14,
+				R15 = 15,
 				SP,
 				LR,
 				PC,
@@ -179,7 +179,9 @@ namespace Limeboy
 			};
 			struct Pipeline pipelines[3];
 
-			void arm_shift_reg(uint8_t opcode, uint8_t Rm, uint32_t &value, bool &carry_out);
+			void arm_shift_reg_alu(uint32_t &value, bool &carry_out, uint8_t opcode, uint8_t Rm);
+			void arm_shift_reg_ldr_str(uint32_t &value, uint8_t opcode, uint8_t Rm);
+
 			void arm_bx(struct Pipeline &instr);
 			void arm_b_bl(struct Pipeline &instr);
 			void arm_mul_mla(struct Pipeline &instr);
@@ -663,6 +665,8 @@ namespace Limeboy
 							if (addr == 0x100 || addr == 0x104 || addr == 0x108 || addr == 0x10C)
 							{
 								printf("Timer%d write 16\n", (addr - 0x100) / 4);
+								uint8_t i = (addr - 0x100) >> 2;
+								timers.reload[i] = value;
 							}
 
 							if (addr == 0x102 || addr == 0x106 || addr == 0x10A || addr == 0x10E)
@@ -675,22 +679,21 @@ namespace Limeboy
 												  : (value & 3) == 1 ? 64
 												  : 1;
 								timers.countup_timing[i] = (value & 0x04) != 0;
+								if (timers.active[i] != (value & 0x40))
+									timers.counter[i] = timers.reload[i];
 								timers.active[i] = (value & 0x40) != 0;
 								timers.irq[i] = (value & 0x80) != 0;
 							}
 
 							if (addr == 0x202)
 							{
-								uint16_t IE = read16(0x04000200, false);
 								uint16_t IF = read16(0x04000202, false);
-								printf("[IRQ] IE: %04X, IF: %04X (16bit write)\n", IE, IF);
-
-								for (int i = 0; i < 14; i++)
-								{
+								for (int i = 0; i < 14; i++) {
 									uint8_t flag = 1 << i;
-									if ((IE & flag) & (IF & flag) && (IO[0x208] & 1) && !(cpu.CPSR & ARM7TDMI::fI))
-										cpu.enter_exception(0x18);
+									if ((IF & flag) & (value & flag))
+										IF &= ~flag;
 								}
+								write16(0x04000202, IF, false);
 							}
 						}
 						break;
@@ -760,6 +763,7 @@ namespace Limeboy
 								printf("Timer%d write 32\n", (addr - 0x100) / 4);
 
 								uint8_t i = (addr - 0x100) >> 2;
+								timers.reload[i] = value & 0xFFFF;
 								value >>= 16;
 
 								timers.divisor[i] = (value & 3) == 3 ? 1024
@@ -767,6 +771,8 @@ namespace Limeboy
 												  : (value & 3) == 1 ? 64
 												  : 1;
 								timers.countup_timing[i] = (value & 0x04) != 0;
+								if (timers.active[i] != (value & 0x40))
+									timers.counter[i] = timers.reload[i];
 								timers.active[i] = (value & 0x40) != 0;
 								timers.irq[i] = (value & 0x80) != 0;
 							}
@@ -781,6 +787,8 @@ namespace Limeboy
 												  : (value & 3) == 1 ? 64
 												  : 1;
 								timers.countup_timing[i] = (value & 0x04) != 0;
+								if (timers.active[i] != (value & 0x40))
+									timers.counter[i] = timers.reload[i];
 								timers.active[i] = (value & 0x40) != 0;
 								timers.irq[i] = (value & 0x80) != 0;
 							}
@@ -848,41 +856,37 @@ namespace Limeboy
 				uint16_t IF = read16(0x04000202, false);
 
 				if ((IO[0x208] & 1) // interrupts not disabled...
-				 && (IE & flag)) // ...and corresponding flag is enabled
+				 && (IE & flag) // ...and corresponding flag is enabled...
+				 && !(cpu.CPSR & ARM7TDMI::fI)) // ...and CPSR no interrupt bit is unset
 				{
 					// then request interrupt
-					IF &= ~flag;
-					write16(0x04000202, IF, false);
 					// printf("requested interrupt %02X\n", flag);
+					write16(0x04000202, IF | flag, false);
+					cpu.enter_exception(0x18);
 				}
 			}
 		} bus;
 
 		static inline struct PPU
 		{
-			uint32_t lcd[240*160];
+			static inline uint32_t lcd[240*160];
 			size_t x_current;
 			size_t y_current;
-			static inline struct
+			static inline struct BG
 			{
 				bool visible;
 				bool affine;
-
-				/*   Bit   Expl.
-				  0-1   BG Priority           (0-3, 0=Highest)
-				  2-3   Character Base Block  (0-3, in units of 16 KBytes) (=BG Tile Data)
-				  6     Mosaic                (0=Disable, 1=Enable)
-				  7     Colors/Palettes       (0=16/16, 1=256/1)
-				  8-12  Screen Base Block     (0-31, in units of 2 KBytes) (=BG Map Data)
-				  14-15 Screen Size (0-3) */
-
 				uint8_t priority;
 				bool mosaic;
 				uint8_t map_block;
-				uint8_t map_size;
+				uint8_t map_w;
+				uint8_t map_h;
 				uint8_t tile_block;
 				bool is_8bit;
 				bool wraparound;
+				uint16_t offset_x;
+				uint16_t offset_y;
+				void draw_mode0(int screen_x, int screen_y);
 			} BG[4];
 
 			PPU()
@@ -907,6 +911,7 @@ namespace Limeboy
 		static inline struct Timers
 		{
 			uint16_t counter[4];
+			uint16_t reload[4];
 			int divisor[4];
 			bool overflowed[4];
 			int cycles[4];
@@ -920,6 +925,7 @@ namespace Limeboy
 				cycles[0] = cycles[1] = cycles[2] = cycles[3] = 0;
 				divisor[0] = divisor[1] = divisor[2] = divisor[3] = 1;
 				counter[0] = counter[1] = counter[2] = counter[3] = 0;
+				reload[0] = reload[1] = reload[2] = reload[3] = 0;
 			}
 
 			void increment(int i)
@@ -927,7 +933,7 @@ namespace Limeboy
 				if (counter[i] == 0xFFFF)
 				{
 					printf("[TM%d] Overflow\n", i);
-					counter[i] = 0;
+					counter[i] = reload[i];
 					overflowed[i] = true;
 					if (irq[i])
 					{
@@ -984,7 +990,13 @@ namespace Limeboy
 		{
 			cpu = ARM7TDMI();
 			cpu.reset();
-			cpu.register_set(ARM7TDMI::PC, 0x08000000); // skip BIOS boot sequence
+			int data = 0;
+			for (int i = 0; i < 256; i++)
+			{
+				data += bus.FlashROM[i];
+			}
+			if (data > 0)
+				cpu.register_set(ARM7TDMI::PC, 0x08000000); // skip BIOS boot sequence
 
 			// Clean volatile memory
 			memset(bus.EWRAM, 0, sizeof(bus.EWRAM));
@@ -998,6 +1010,7 @@ namespace Limeboy
 			bus.IO[0x300] = 0x01; // POSTFLG
 			bus.IO[0x204] = bus.IO[0x205] = 0; // WAITCNT
 			bus.IO[0x130] = bus.IO[0x131] = 0xFF; // KEYINPUT
+			bus.IO[0x089] = 0x02; // SOUNDBIAS
 
 			ppu.reset();
 			timers.reset();

@@ -118,11 +118,11 @@ void Limeboy::AGB::ARM7TDMI::execute()
 	switch (pipelines[index].type)
 	{
 		default:
-			if (CPSR & fT)
-				printf("Unimplemented instruction %04X (enum: %d) at $%08X, exiting.\n", pipelines[index].halfword, (int)pipelines[index].type, pipelines[index].addr);
-			else
-				printf("Unimplemented instruction %08X (enum: %d) at $%08X, exiting.\n", pipelines[index].word, (int)pipelines[index].type, pipelines[index].addr);
-			exit(0);
+			// if (CPSR & fT)
+				// printf("Unimplemented instruction %04X (enum: %d) at $%08X, exiting.\n", pipelines[index].halfword, (int)pipelines[index].type, pipelines[index].addr);
+			// else
+				// printf("Unimplemented instruction %08X (enum: %d) at $%08X, exiting.\n", pipelines[index].word, (int)pipelines[index].type, pipelines[index].addr);
+			// exit(0);
 			break;
 
 		case ARM_BX: arm_bx(pipelines[index]); break;
@@ -353,160 +353,155 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 	}
 }
 
-void Limeboy::AGB::ARM7TDMI::arm_shift_reg(uint8_t opcode, uint8_t Rm, uint32_t &value, bool &carry_out)
+void Limeboy::AGB::ARM7TDMI::arm_shift_reg_alu(uint32_t &value, bool &carry_out, uint8_t opcode, uint8_t Rm)
 {
-	uint8_t amount = (opcode & 1) ? register_read(opcode >> 4 & 0xF, 0) & 0xFF // bottom byte of Rs (unpredictable if R15/PC)
+	uint8_t amount = (opcode & 1) ? register_read(opcode >> 4 & 0xF, 0) & 0xFF // bottom byte of Rs
 								  : opcode >> 3 & 0x1F; // 5-bit unsigned integer
 
 	switch (opcode & 0b111)
 	{
 		// Logical shift left (by imm)
 		case 0b000:
-			value = register_read(Rm, 8);
-			if (amount == 0)
-			{
-				carry_out = (CPSR & fC) != 0;
-			}
-			else
+			value = register_read(Rm, 0);
+			if (amount > 0)
 			{
 				carry_out = value & (1 << (32 - amount));
-				for (uint8_t i = 0; i < amount; i++) { value <<= 1; }
+				value <<= amount;
 			}
 			break;
 
 		// Logical shift right (by imm)
 		case 0b010:
+			value = register_read(Rm, 0);
 			if (amount == 0)
 			{
-				carry_out = (register_read(Rm, 8) & 0x80000000) != 0;
+				carry_out = value & 0x80000000;
 				value = 0;
 			}
 			else
 			{
-				value = register_read(Rm, 8);
 				carry_out = value & (1 << (amount - 1));
-				for (uint8_t i = 0; i < amount; i++) { value >>= 1; }
+				value >>= amount;
 			}
 			break;
 
 		// Arithmetic shift right (by imm)
 		case 0b100:
+			value = register_read(Rm, 0);
 			if (amount == 0)
 			{
-				carry_out = (register_read(Rm, 8) & 0x80000000) != 0;
+				carry_out = value & 0x80000000;
 				value = carry_out ? 0xFFFFFFFF : 0;
 			}
 			else
 			{
-				value = register_read(Rm, 8);
-				carry_out = value & (1 << (amount - 1));
 				for (uint8_t i = 0; i < amount; i++) {
-					uint32_t msb = value & 0x80000000;
-					value >>= 1;
-					value |= msb;
+					carry_out = value & 1;
+					value = (value >> 1) | (value & 0x80000000);
 				}
 			}
 			break;
 
 		// Rotate right (by imm)
 		case 0b110:
-			value = register_read(Rm, 8);
-			if (amount == 0) // Rotate right by extend
+			value = register_read(Rm, 0);
+			if (amount == 0) // Rotate right by extend (RRX)
 			{
 				carry_out = value & 1;
-				value = ((value & 0xFFFFFFFE) >> 1) | ((value & 1) << 31);
+				value = (value >> 1) | ((CPSR & fC) ? 0x80000000 : 0);
 			}
 			else
 			{
 				carry_out = value & (1 << (amount - 1));
-				for (uint8_t i = 0; i < amount; i++) value = ((value & 0xFFFFFFFE) >> 1) | ((value & 1) << 31);
+				value = (value >> amount) | (value << (32 - amount));
 			}
 			break;
 
 		// Logical shift left (by reg)
 		case 0b001:
-			if (amount == 0)
+			value = register_read(Rm, 4);
+			if (amount > 0)
 			{
-				carry_out = (CPSR & fC) != 0;
-				value = register_read(Rm, 4);
-			}
-			else if (amount > 32)
-			{
-				carry_out = 0;
-				value = 0;
-			}
-			else if (amount == 32)
-			{
-				carry_out = register_read(Rm, 4) & 1;
-				value = 0;
-			}
-			else
-			{
-				value = register_read(Rm, 4);
 				carry_out = value & (1 << (32 - amount));
-				for (uint8_t i = 0; i < amount; i++) { value <<= 1; }
+				value <<= amount;
 			}
 			break;
 
 		// Logical shift right (by reg)
 		case 0b011:
-			if (amount == 0)
+			value = register_read(Rm, 4);
+			if (amount > 0)
 			{
-				carry_out = (CPSR & fC) != 0;
-				value = register_read(Rm, 4);
-			}
-			else if (amount > 32)
-			{
-				carry_out = 0;
-				value = 0;
-			}
-			else if (amount == 32)
-			{
-				carry_out = register_read(Rm, 4) & 0x80000000;
-				value = 0;
-			}
-			else
-			{
-				value = register_read(Rm, 4);
 				carry_out = value & (1 << (amount - 1));
-				for (uint8_t i = 0; i < amount; i++) { value >>= 1; }
+				value >>= amount;
 			}
 			break;
 
 		// Arithmetic shift right (by reg)
 		case 0b101:
-			if (amount == 0)
+			value = register_read(Rm, 4);
+			for (uint8_t i = 0; i < amount; i++)
 			{
-				carry_out = (CPSR & fC) != 0;
-				value = register_read(Rm, 4);
-			}
-			else if (amount >= 32)
-			{
-				carry_out = (register_read(Rm, 4) & 0x80000000) != 0;
-				value = carry_out ? 0xFFFFFFFF : 0;
-			}
-			else
-			{
-				value = register_read(Rm, 4);
-				carry_out = value & (1 << (amount - 1));
-				for (uint8_t i = 0; i < amount; i++) {
-					value = (value >> 1) | (value & 0x80000000);
-				}
+				carry_out = value & 1;
+				value = (value >> 1) | (value & 0x80000000);
 			}
 			break;
 
 		// Rotate right (by reg)
 		case 0b111:
 			value = register_read(Rm, 4);
-			if ((amount & 0xFF) == 0)
-				carry_out = (CPSR & fC) != 0;
-			else if ((amount & 0x0F) == 0)
-				carry_out = value & 0x80000000;
-			else
+			for (uint8_t i = 0; i < amount; i++)
 			{
 				carry_out = value & (1 << (amount - 1));
-				for (uint8_t i = 0; i < amount; i++) value = ((value & 0xFFFFFFFE) >> 1) | ((value & 1) << 31);
+				value = (value >> amount) | (value << (32 - amount));
 			}
+			break;
+	}
+}
+
+void Limeboy::AGB::ARM7TDMI::arm_shift_reg_ldr_str(uint32_t &value, uint8_t opcode, uint8_t Rm)
+{
+	uint8_t amount = (opcode & 1) ? register_read(opcode >> 4 & 0xF, 0) & 0xFF // bottom byte of Rs
+								  : opcode >> 3 & 0x1F; // 5-bit unsigned integer
+
+	switch (opcode & 0b110)
+	{
+		// Logical shift left (by imm)
+		case 0b000:
+			value = register_read(Rm, 0);
+			value <<= amount;
+			break;
+
+		// Logical shift right (by imm)
+		case 0b010:
+			if (amount == 0)
+				value = 0;
+			else
+			{
+				value = register_read(Rm, 0);
+				value >>= amount;
+			}
+			break;
+
+		// Arithmetic shift right (by imm)
+		case 0b100:
+			value = register_read(Rm, 0);
+			if (amount == 0)
+				value = (value & 0x80000000) ? 0xFFFFFFFF : 0;
+			else {
+				for (uint8_t i = 0; i < amount; i++)
+					value = (value >> 1) | (value & 0x80000000);
+			}
+			break;
+
+		// Rotate right (by imm)
+		case 0b110:
+			value = register_read(Rm, 0);
+			amount &= 31;
+			if (amount == 0) // Rotate right by extend (RRX)
+				value = (value >> 1) | ((CPSR & fC) ? 0x80000000 : 0);
+			else
+				value = (value >> amount) | (value << (32 - amount));
 			break;
 	}
 }

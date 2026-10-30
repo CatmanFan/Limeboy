@@ -344,8 +344,7 @@ int main(int argc, char** argv)
 			ImGui::Begin(string_core.c_str(), NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
 				#ifdef AGB_MODE
 					static MemoryEditor mem_editor;
-					// mem_editor.DrawWindow("Memory Editor (BIOS)", gba.bus.BIOS, 0x4000);
-					// mem_editor.DrawWindow("Memory Editor (Flash ROM)", gba.bus.FlashROM, 0x2000000);
+					// mem_editor.DrawWindow("Memory Editor (IWRAM)", gba.bus.IWRAM, 0x8000);
 					// mem_editor.DrawWindow("Memory Editor (EWRAM)", gba.bus.EWRAM, 0x40000);
 					mem_editor.DrawWindow("Memory Editor (VRAM)", gba.bus.VRAM, 0x18000);
 					mem_editor.DrawWindow("Memory Editor (IO)", gba.bus.IO, 0x3FE);
