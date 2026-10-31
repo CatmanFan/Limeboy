@@ -756,6 +756,26 @@ namespace Limeboy
 						IO[addr] = value;
 						break;
 
+					case 0x05000000:
+						// Copy write to upper 8-bits of halfword (STRB)
+						addr &= 0x3FF;
+						PalRAM[addr] = value;
+						PalRAM[addr+1] = value;
+						break;
+
+					case 0x06000000:
+						addr &= 0x1FFFF;
+						if (addr >= 0x18000)
+							addr &= 0x7FFF;
+
+						// Copy write to upper 8-bits of halfword (STRB to BG)
+						if (addr < ((IO[0] & 0b111) >= 3 ? 0x14000 : 0x10000))
+						{
+							VRAM[addr] = value;
+							VRAM[addr+1] = value;
+						}
+						break;
+
 					default:
 						// 32KB is mirrored twice, then 64KB onwards.
 						if (addr >= 0x0E000000 && addr <= 0x0FFFFFFF)

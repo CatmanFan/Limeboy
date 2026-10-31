@@ -252,8 +252,8 @@ void Limeboy::AGB::ARM7TDMI::arm_ldr_str(struct Pipeline &instr)
 		// !I = Uses immediate value offset
 		offset = instr.word & 0xFFF;
 
-		if (P) sprintf(offset_log, "[R%d,#%d]%s", Rn, offset, W ? "!" : "");
-		else   sprintf(offset_log, "[R%d],#%d", Rn, offset);
+		if (P) sprintf(offset_log, "[R%d,%s#%d]%s", Rn, U ? "+" : "-", offset, W ? "!" : "");
+		else   sprintf(offset_log, "[R%d],%s#%d", Rn, U ? "+" : "-", offset);
 	}
 
 	CPU_LOG(AGB::must_log, instr.addr, "%s%s%s%s R%d,%s", L ? "LDR" : "STR", ARM_COND_NAME, B ? "B" : "", !P && W ? "T" : "", Rd, offset_log);

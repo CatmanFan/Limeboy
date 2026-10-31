@@ -289,7 +289,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldr_str_reg(struct Pipeline &instr)
 		else
 		{
 			CPU_LOG(AGB::must_log, instr.addr, "STR R%d,[R%d,R%d]", Rd, Rb, Ro);
-			AGB::bus.write32(address & ~3, R[Rd]);
+			AGB::bus.write32(address & ~3, R[Rd]); // force-align
 		}
 
 		cycles += N_CYCLE(2);
@@ -332,7 +332,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldr_str_imm(struct Pipeline &instr)
 		else
 		{
 			CPU_LOG(AGB::must_log, instr.addr, "STR R%d,[R%d,#%d]", Rd, Rb, Offset5);
-			AGB::bus.write32(address & ~3, R[Rd]);
+			AGB::bus.write32(address & ~3, R[Rd]); // force-align
 		}
 
 		cycles += N_CYCLE(2);
@@ -863,7 +863,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldr_str_sp(struct Pipeline &instr)
 	else
 	{
 		CPU_LOG(AGB::must_log, instr.addr, "STR R%d,[SP,#%d]", Rd, Word8);
-		AGB::bus.write32(address, R[Rd]);
+		AGB::bus.write32(address & ~3, R[Rd]); // force-align
 
 		cycles += N_CYCLE(2);
 	}
@@ -891,13 +891,17 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_ldrsh_ldrsb_reg(struct Pipeline &in
 	if (!S && !H)
 	{
 		CPU_LOG(AGB::must_log, instr.addr, "STRH R%d,[R%d,R%d]", Rd, Rb, Ro);
-		AGB::bus.write16(address, R[Rd] & 0xFFFF);
+		AGB::bus.write16(address & ~1, R[Rd] & 0xFFFF); // force-align
 	}
 
 	else if (!S && H)
 	{
 		CPU_LOG(AGB::must_log, instr.addr, "LDRH R%d,[R%d,R%d]", Rd, Rb, Ro);
-		R[Rd] = AGB::bus.read16(address);
+
+		// if ODD address, then do LDRH Rd,[odd-1] ROR 8 (per GBA/NDS7 behaviour)
+		R[Rd] = AGB::bus.read16(address & ~1);
+		if (address & 1)
+			R[Rd] = (R[Rd] >> 8) | ((R[Rd] & 0xFF) << 24);
 	}
 
 	else if (S && !H)
@@ -910,8 +914,18 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_ldrsh_ldrsb_reg(struct Pipeline &in
 	else
 	{
 		CPU_LOG(AGB::must_log, instr.addr, "LDRSH R%d,[R%d,R%d]", Rd, Rb, Ro);
-		R[Rd] = AGB::bus.read16(address);
-		if (R[Rd] & 0x8000) R[Rd] |= 0xFFFF0000;
+
+		// if ODD address, then do LDRSB instead of LDRSH (per GBA/NDS7 behaviour)
+		if (address & 1)
+		{
+			R[Rd] = AGB::bus.read8(address);
+			if (R[Rd] & 0x80) R[Rd] |= 0xFFFFFF00;
+		}
+		else
+		{
+			R[Rd] = AGB::bus.read16(address);
+			if (R[Rd] & 0x8000) R[Rd] |= 0xFFFF0000;
+		}
 	}
 }
 
@@ -927,12 +941,16 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_imm(struct Pipeline &instr)
 	if (L)
 	{
 		CPU_LOG(AGB::must_log, instr.addr, "LDRH R%d,[R%d,#%d]", Rd, Rb, Offset5);
-		R[Rd] = AGB::bus.read16(address);
+
+		// if ODD address, then do LDRH Rd,[odd-1] ROR 8 (per GBA/NDS7 behaviour)
+		R[Rd] = AGB::bus.read16(address & ~1);
+		if (address & 1)
+			R[Rd] = (R[Rd] >> 8) | ((R[Rd] & 0xFF) << 24);
 	}
 
 	else
 	{
 		CPU_LOG(AGB::must_log, instr.addr, "STRH R%d,[R%d,#%d]", Rd, Rb, Offset5);
-		AGB::bus.write16(address, R[Rd] & 0xFFFF);
+		AGB::bus.write16(address & ~1, R[Rd] & 0xFFFF); // force-align
 	}
 }
