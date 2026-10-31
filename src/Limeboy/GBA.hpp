@@ -610,15 +610,24 @@ namespace Limeboy
 
 			static void update_io(uint32_t addr, uint16_t value)
 			{
+				if (addr != 0x202)
+				{
+					IO[addr] = value & 0xFF;
+					IO[addr+1] = value >> 8;
+				}
+
 				switch (addr)
 				{
+					default:
+						break;
+
 					case 0x000:
 					{
 						AGB::ppu.BG[0].visible = (value & 0x0100) != 0;
 						AGB::ppu.BG[1].visible = (value & 0x0200) != 0;
 						AGB::ppu.BG[2].visible = (value & 0x0400) != 0;
 						AGB::ppu.BG[3].visible = (value & 0x0800) != 0;
-						printf("Mode%d set\n", value & 0b111);
+						// printf("Mode%d set\n", value & 0b111);
 						break;
 					}
 
@@ -680,6 +689,21 @@ namespace Limeboy
 						break;
 					}
 
+					// DMA is written from smallest (0xB0) to largest (0xB3), highest to lowest priority (DMA0->3).
+					// Word count+control are treated as a single 32-bit register
+					case 0x0BA:
+						dma_update(0);
+						break;
+					case 0x0C6:
+						dma_update(1);
+						break;
+					case 0x0D2:
+						dma_update(2);
+						break;
+					case 0x0DE:
+						dma_update(3);
+						break;
+
 					case 0x100:
 					case 0x104:
 					case 0x108:
@@ -713,27 +737,10 @@ namespace Limeboy
 
 					case 0x202:
 					{
-						uint16_t IF = IO[0x202] | (IO[0x203] << 8);
-						IF &= ~value;
-						IO[0x202] = IF & 0xFF;
-						IO[0x203] = IF >> 8 & 0xFF;
+						IO[addr] &= ~(value & 0xFF);
+						IO[addr+1] &= ~(value >> 8);
 						break;
 					}
-
-					// DMA is written from smallest (0xB0) to largest (0xB3), highest to lowest priority (DMA0->3).
-					// Word count+control are treated as a single 32-bit register
-					case 0xBA:
-						dma_update(0);
-						break;
-					case 0xC6:
-						dma_update(1);
-						break;
-					case 0xD2:
-						dma_update(2);
-						break;
-					case 0xDE:
-						dma_update(3);
-						break;
 				}
 			}
 
@@ -753,7 +760,13 @@ namespace Limeboy
 
 					case 0x04000000:
 						addr &= 0x3FF;
-						IO[addr] = value;
+						if (addr == 0x203)
+						{
+							printf("write IF (8b)\n");
+							IO[addr] &= ~value;
+						}
+						else
+							IO[addr] = value;
 						break;
 
 					case 0x05000000:
@@ -793,28 +806,36 @@ namespace Limeboy
 					case 0x02000000:
 						addr &= 0x3FFFF;
 						EWRAM[addr] = value & 0xFF;
-						EWRAM[addr+1] = value >> 8 & 0xFF;
+						EWRAM[addr+1] = value >> 8;
 						break;
 
 					case 0x03000000:
 						addr &= 0x7FFF;
 						IWRAM[addr] = value & 0xFF;
-						IWRAM[addr+1] = value >> 8 & 0xFF;
+						IWRAM[addr+1] = value >> 8;
 						break;
 
 					case 0x04000000:
 						addr &= 0x3FF;
-						IO[addr] = value & 0xFF;
-						IO[addr+1] = value >> 8 & 0xFF;
-
 						if (update_reg)
 							update_io(addr, value);
+						else
+						{
+							if (addr == 0x202) {
+								IO[addr] &= ~(value & 0xFF);
+								IO[addr+1] &= ~(value >> 8);
+							}
+							else {
+								IO[addr] = value & 0xFF;
+								IO[addr+1] = value >> 8;
+							}
+						}
 						break;
 
 					case 0x05000000:
 						addr &= 0x3FF;
 						PalRAM[addr] = value & 0xFF;
-						PalRAM[addr+1] = value >> 8 & 0xFF;
+						PalRAM[addr+1] = value >> 8;
 						break;
 
 					case 0x06000000:
@@ -822,13 +843,13 @@ namespace Limeboy
 						if (addr >= 0x18000)
 							addr &= 0x7FFF;
 						VRAM[addr] = value & 0xFF;
-						VRAM[addr+1] = value >> 8 & 0xFF;
+						VRAM[addr+1] = value >> 8;
 						break;
 
 					case 0x07000000:
 						addr &= 0x3FF;
 						OAM[addr] = value & 0xFF;
-						OAM[addr+1] = value >> 8 & 0xFF;
+						OAM[addr+1] = value >> 8;
 						break;
 
 					default:
@@ -857,15 +878,15 @@ namespace Limeboy
 
 					case 0x04000000:
 						addr &= 0x3FF;
-						IO[addr] = value & 0xFF;
-						IO[addr+1] = value >> 8 & 0xFF;
-						IO[addr+2] = value >> 16 & 0xFF;
-						IO[addr+3] = value >> 24 & 0xFF;
-
-						if (update_reg)
-						{
+						if (update_reg) {
 							update_io(addr, value & 0xFFFF);
 							update_io(addr+2, value >> 16);
+						}
+						else {
+							IO[addr] = value & 0xFF;
+							IO[addr+1] = value >> 8 & 0xFF;
+							IO[addr+2] = value >> 16 & 0xFF;
+							IO[addr+3] = value >> 24 & 0xFF;
 						}
 						break;
 
@@ -926,7 +947,7 @@ namespace Limeboy
 		{
 			static inline uint32_t lcd[240*160];
 			size_t x_current;
-			size_t y_current;
+			uint16_t y_current;
 			static inline struct BG
 			{
 				bool visible;
@@ -1055,8 +1076,6 @@ namespace Limeboy
 			memset(bus.OAM, 0, sizeof(bus.OAM));
 			memset(bus.SRAM, 0, sizeof(bus.SRAM));
 
-			bus.IO[0x300] = 0x01; // POSTFLG
-			bus.IO[0x204] = bus.IO[0x205] = 0; // WAITCNT
 			bus.IO[0x130] = bus.IO[0x131] = 0xFF; // KEYINPUT
 			bus.IO[0x089] = 0x02; // SOUNDBIAS
 
@@ -1067,7 +1086,11 @@ namespace Limeboy
 			for (int i = 0; i < 256; i++)
 				data += bus.FlashROM[i];
 			if (data > 0)
-				cpu.register_set(ARM7TDMI::PC, 0x08000000); // skip BIOS boot sequence
+			{
+				// skip BIOS boot sequence
+				cpu.register_set(ARM7TDMI::PC, 0x08000000);
+				bus.IO[0x300] = 0x01; // POSTFLG
+			}
 		}
 
 		void step()

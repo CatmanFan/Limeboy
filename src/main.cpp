@@ -199,7 +199,7 @@ int main(int argc, char** argv)
 
 	#ifdef USE_IMGUI
 		SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER);
-		window = SDL_CreateWindow("Limeboy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1000, 563, SDL_WINDOW_RESIZABLE);
+		window = SDL_CreateWindow("Limeboy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 480, SDL_WINDOW_RESIZABLE);
 		renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_ACCELERATED);
 		Init_ImGui();
 
@@ -341,12 +341,12 @@ int main(int argc, char** argv)
 
 			// Create the ImGui interface
 			ImGui::SetNextWindowPos(ImVec2(12,12), ImGuiCond_FirstUseEver);
-			ImGui::Begin(string_core.c_str(), NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
+			ImGui::Begin(string_core.c_str(), NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize);
 				#ifdef AGB_MODE
 					static MemoryEditor mem_editor;
 					// mem_editor.DrawWindow("Memory Editor (IWRAM)", gba.bus.IWRAM, 0x8000);
 					// mem_editor.DrawWindow("Memory Editor (EWRAM)", gba.bus.EWRAM, 0x40000);
-					mem_editor.DrawWindow("Memory Editor (VRAM)", gba.bus.VRAM, 0x18000);
+					// mem_editor.DrawWindow("Memory Editor (VRAM)", gba.bus.VRAM, 0x18000);
 					mem_editor.DrawWindow("Memory Editor (IO)", gba.bus.IO, 0x3FE);
 
 					ImGui::Text("R0:   %08X   R1:  %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R0), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R1));
@@ -426,7 +426,7 @@ int main(int argc, char** argv)
 			ImGui::End();
 
 			ImGui::SetNextWindowPos(ImVec2(400,12), ImGuiCond_FirstUseEver);
-			ImGui::Begin("PPU", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
+			ImGui::Begin("PPU", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize);
 			#ifdef AGB_MODE
 				ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(240, 160));
 			#else // DMG/CGB_MODE

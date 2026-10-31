@@ -79,6 +79,8 @@ void Limeboy::AGB::PPU::step()
 				break;
 
 			case 0:
+			case 1:
+			case 2:
 			{
 				// Draw color 0 of BG Palette 0 as backdrop
 				uint16_t color = AGB::bus.PalRAM[0] | (AGB::bus.PalRAM[1] << 8);
@@ -87,15 +89,12 @@ void Limeboy::AGB::PPU::step()
 				uint8_t b = ((color >> 10 & 0x1F) * 255) / 31;
 				lcd[pos] = (r << 24) | (g << 16) | (b << 8) | 0xFF;
 
-				BG[0].affine = false;
-				BG[1].affine = false;
-				BG[2].affine = false;
-				BG[3].affine = false;
-
-				BG[0].visible = DISPCNT >> 8 & 1;
-				BG[1].visible = DISPCNT >> 9 & 1;
+				BG[0].visible = mode < 2 && (DISPCNT >> 8 & 1);
+				BG[1].visible = mode < 2 && (DISPCNT >> 9 & 1);
 				BG[2].visible = DISPCNT >> 10 & 1;
-				BG[3].visible = DISPCNT >> 11 & 1;
+				BG[3].visible = mode != 1 && (DISPCNT >> 11 & 1);
+				BG[2].affine = mode >= 1;
+				BG[3].affine = mode == 2;
 
 				for (int i = 3; i >= 0; i--)
 				{

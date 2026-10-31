@@ -144,7 +144,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_bl_blx(struct Pipeline &instr)
 /   *************************/
 void Limeboy::AGB::ARM7TDMI::thumb_swi(struct Pipeline &instr)
 {
-	CPU_LOG(AGB::must_log, instr.addr, "SWI %06X", instr.halfword & 0xFF);
+	CPU_LOG(AGB::must_log, instr.addr, "SWI %02X", instr.halfword & 0xFF);
 
 	enter_exception(0x08);
 
@@ -301,7 +301,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldr_str_imm(struct Pipeline &instr)
 	uint8_t Rd = instr.halfword & 7;
 	uint8_t Rb = instr.halfword >> 3 & 7;
 	uint8_t Offset5 = instr.halfword >> 6 & 0b11111;
-	uint32_t address = R[Rb] + (Offset5 << 2);
+	uint32_t address;
 	bool L = instr.halfword >> 11 & 1;
 	bool B = instr.halfword >> 12 & 1;
 
@@ -310,11 +310,13 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldr_str_imm(struct Pipeline &instr)
 		if (B)
 		{
 			CPU_LOG(AGB::must_log, instr.addr, "LDRB R%d,[R%d,#%d]", Rd, Rb, Offset5);
+			address = R[Rb] + Offset5;
 			R[Rd] = AGB::bus.read8(address);
 		}
 		else
 		{
 			CPU_LOG(AGB::must_log, instr.addr, "LDR R%d,[R%d,#%d]", Rd, Rb, Offset5);
+			address = R[Rb] + (Offset5 << 2);
 			uint32_t value = AGB::bus.read32(address & ~3);
 			uint16_t amount = ((address & 3) << 3) & 31;
 			R[Rd] = (value >> amount) | (value << (32 - amount));
@@ -327,11 +329,13 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldr_str_imm(struct Pipeline &instr)
 		if (B)
 		{
 			CPU_LOG(AGB::must_log, instr.addr, "STRB R%d,[R%d,#%d]", Rd, Rb, Offset5);
+			address = R[Rb] + Offset5;
 			AGB::bus.write8(address, R[Rd] & 0xFF);
 		}
 		else
 		{
 			CPU_LOG(AGB::must_log, instr.addr, "STR R%d,[R%d,#%d]", Rd, Rb, Offset5);
+			address = R[Rb] + (Offset5 << 2);
 			AGB::bus.write32(address & ~3, R[Rd]); // force-align
 		}
 
@@ -431,15 +435,16 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(struct Pipeline &instr)
 		{
 			if (Rlist[i])
 			{
-				R[i] = AGB::bus.read32(address);
+				R[i] = AGB::bus.read32(address & ~3); // force-align
 				address += 4;
 			}
 		}
 
 		if (R_bit)
 		{
-			register_set(PC, AGB::bus.read32(address)); // automatically masks by 0xFFFFFFFE
 			// same ARMv5 behaviour applies as in LDM
+			// register_set automatically masks by 0xFFFFFFFE
+			register_set(PC, AGB::bus.read32(address & ~3)); // force-align
 			address += 4;
 		}
 
@@ -456,14 +461,14 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(struct Pipeline &instr)
 		{
 			if (Rlist[i])
 			{
-				AGB::bus.write32(address, R[i]);
+				AGB::bus.write32(address & ~3, R[i]); // force-align
 				address += 4;
 			}
 		}
 
 		if (R_bit)
 		{
-			AGB::bus.write32(address, register_read(LR));
+			AGB::bus.write32(address & ~3, register_read(LR)); // force-align
 			address += 4;
 		}
 
