@@ -377,7 +377,7 @@ namespace Limeboy
 			{
 				if (DMA[num].enabled)
 				{
-					printf("[DMA%d] Transferring %d %s from %08X to %08X\n", num,
+					/*printf("[DMA%d] Transferring %d %s from %08X to %08X\n", num,
 							DMA[num].chunk_size,
 							DMA[num].chunk_32bit ? "words" : "halfwords",
 							DMA[num].source_addr,
@@ -387,7 +387,7 @@ namespace Limeboy
 							DMA[num].use_irq,
 							DMA[num].timing_mode,
 							DMA[num].dest_adj,
-							DMA[num].source_adj);
+							DMA[num].source_adj);*/
 
 					for (int i = 0; i < DMA[num].chunk_size; i++)
 					{
@@ -612,6 +612,9 @@ namespace Limeboy
 			{
 				if (addr != 0x202)
 				{
+					if (addr == 0 && ((value & 3) != (IO[addr] & 3) || (value & 3) == 0))
+						printf("Mode%d set\n", value & 3);
+
 					IO[addr] = value & 0xFF;
 					IO[addr+1] = value >> 8;
 				}
@@ -621,13 +624,19 @@ namespace Limeboy
 					default:
 						break;
 
+					// DISPCNT
 					case 0x000:
 					{
+						AGB::ppu.BG[2].affine = (value & 3) >= 1;
+						AGB::ppu.BG[3].affine = (value & 3) == 2;
 						AGB::ppu.BG[0].visible = (value & 0x0100) != 0;
 						AGB::ppu.BG[1].visible = (value & 0x0200) != 0;
 						AGB::ppu.BG[2].visible = (value & 0x0400) != 0;
 						AGB::ppu.BG[3].visible = (value & 0x0800) != 0;
-						// printf("Mode%d set\n", value & 0b111);
+						AGB::ppu.OBJ.visible = (value & 0x1000) != 0;
+						AGB::ppu.WIN[0].used = (value & 0x2000) != 0;
+						AGB::ppu.WIN[1].used = (value & 0x4000) != 0;
+						AGB::ppu.WINOBJ.used = (value & 0x8000) != 0;
 						break;
 					}
 
@@ -688,6 +697,57 @@ namespace Limeboy
 						AGB::ppu.BG[i].offset_y = value;
 						break;
 					}
+
+					case 0x040:
+						AGB::ppu.WIN[0].x2 = value & 0xFF;
+						AGB::ppu.WIN[0].x1 = value >> 8;
+						if (AGB::ppu.WIN[0].x1 > AGB::ppu.WIN[0].x2 || AGB::ppu.WIN[0].x2 > 240)
+							AGB::ppu.WIN[0].x2 = 240;
+						break;
+					case 0x042:
+						AGB::ppu.WIN[1].x2 = value & 0xFF;
+						AGB::ppu.WIN[1].x1 = value >> 8;
+						if (AGB::ppu.WIN[1].x1 > AGB::ppu.WIN[1].x2 || AGB::ppu.WIN[1].x2 > 240)
+							AGB::ppu.WIN[1].x2 = 240;
+						break;
+					case 0x044:
+						AGB::ppu.WIN[0].y2 = value & 0xFF;
+						AGB::ppu.WIN[0].y1 = value >> 8;
+						break;
+					case 0x046:
+						AGB::ppu.WIN[1].y2 = value & 0xFF;
+						AGB::ppu.WIN[1].y1 = value >> 8;
+						break;
+					case 0x048:
+						AGB::ppu.WIN[0].show_bg[0] = (value & 0x0001) != 0;
+						AGB::ppu.WIN[0].show_bg[1] = (value & 0x0002) != 0;
+						AGB::ppu.WIN[0].show_bg[2] = (value & 0x0004) != 0;
+						AGB::ppu.WIN[0].show_bg[3] = (value & 0x0008) != 0;
+						AGB::ppu.WIN[0].show_obj = (value & 0x0010) != 0;
+						AGB::ppu.WIN[0].color_special_effect = (value & 0x0020) != 0;
+
+						AGB::ppu.WIN[1].show_bg[0] = (value & 0x0100) != 0;
+						AGB::ppu.WIN[1].show_bg[1] = (value & 0x0200) != 0;
+						AGB::ppu.WIN[1].show_bg[2] = (value & 0x0400) != 0;
+						AGB::ppu.WIN[1].show_bg[3] = (value & 0x0800) != 0;
+						AGB::ppu.WIN[1].show_obj = (value & 0x1000) != 0;
+						AGB::ppu.WIN[1].color_special_effect = (value & 0x2000) != 0;
+						break;
+					case 0x04A:
+						AGB::ppu.WINOUT.show_bg[0] = (value & 0x0001) != 0;
+						AGB::ppu.WINOUT.show_bg[1] = (value & 0x0002) != 0;
+						AGB::ppu.WINOUT.show_bg[2] = (value & 0x0004) != 0;
+						AGB::ppu.WINOUT.show_bg[3] = (value & 0x0008) != 0;
+						AGB::ppu.WINOUT.show_obj = (value & 0x0010) != 0;
+						AGB::ppu.WINOUT.color_special_effect = (value & 0x0020) != 0;
+
+						AGB::ppu.WINOBJ.show_bg[0] = (value & 0x0100) != 0;
+						AGB::ppu.WINOBJ.show_bg[1] = (value & 0x0200) != 0;
+						AGB::ppu.WINOBJ.show_bg[2] = (value & 0x0400) != 0;
+						AGB::ppu.WINOBJ.show_bg[3] = (value & 0x0800) != 0;
+						AGB::ppu.WINOBJ.show_obj = (value & 0x1000) != 0;
+						AGB::ppu.WINOBJ.color_special_effect = (value & 0x2000) != 0;
+						break;
 
 					// DMA is written from smallest (0xB0) to largest (0xB3), highest to lowest priority (DMA0->3).
 					// Word count+control are treated as a single 32-bit register
@@ -760,13 +820,22 @@ namespace Limeboy
 
 					case 0x04000000:
 						addr &= 0x3FF;
-						if (addr == 0x203)
+						if (update_reg)
 						{
-							printf("write IF (8b)\n");
-							IO[addr] &= ~value;
+							if (addr & 1)
+								update_io(addr & ~1, IO[addr & ~1] | (value << 8));
+							else
+								IO[addr] = value;
 						}
 						else
-							IO[addr] = value;
+						{
+							if (addr == 0x203) {
+								printf("write IF (8b)\n");
+								IO[addr] &= ~value;
+							}
+							else
+								IO[addr] = value;
+						}
 						break;
 
 					case 0x05000000:
@@ -964,6 +1033,60 @@ namespace Limeboy
 				uint16_t offset_y;
 				void draw_mode0(int screen_x, int screen_y);
 			} BG[4];
+
+			static inline struct OBJ
+			{
+				bool visible;
+				struct ObjAttr
+				{
+					bool visible;
+
+					// Attribute 0
+					uint8_t y;
+					bool rotation_scale;
+					bool double_sized;
+					uint8_t mode;
+					bool mosaic;
+					uint8_t shape;
+
+					// Attribute 1
+					uint16_t x;
+					bool h_flip;
+					bool v_flip;
+					uint8_t w;
+					uint8_t h;
+					uint16_t tile_num;
+				} attr[128];
+			} OBJ;
+
+			static inline struct Window
+			{
+				bool used;
+
+				uint8_t x1;
+				uint8_t x2;
+				uint8_t y1;
+				uint8_t y2;
+
+				bool show_bg[4];
+				bool show_obj;
+				bool color_special_effect;
+			} WIN[2];
+
+			static inline struct
+			{
+				bool show_bg[4];
+				bool show_obj;
+				bool color_special_effect;
+			} WINOUT;
+
+			static inline struct
+			{
+				bool used;
+				bool show_bg[4];
+				bool show_obj;
+				bool color_special_effect;
+			} WINOBJ;
 
 			PPU()
 			{

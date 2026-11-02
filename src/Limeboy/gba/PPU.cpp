@@ -63,7 +63,8 @@ void Limeboy::AGB::PPU::step()
 	if (x_current < 960 && !(x_current & 0b11) && y_current < 160)
 	{
 		uint16_t DISPCNT = AGB::bus.read16(IO_DISPCNT, false);
-		const int pos = (y_current * 240) + (x_current >> 2);
+		const int x_adj = x_current >> 2;
+		const int pos = (y_current * 240) + x_adj;
 		lcd[pos] = 0xFFFFFFFF;
 
 		if (DISPCNT & 0x80) // Forced Blank bit
@@ -89,23 +90,48 @@ void Limeboy::AGB::PPU::step()
 				uint8_t b = ((color >> 10 & 0x1F) * 255) / 31;
 				lcd[pos] = (r << 24) | (g << 16) | (b << 8) | 0xFF;
 
-				BG[0].visible = mode < 2 && (DISPCNT >> 8 & 1);
-				BG[1].visible = mode < 2 && (DISPCNT >> 9 & 1);
-				BG[2].visible = DISPCNT >> 10 & 1;
-				BG[3].visible = mode != 1 && (DISPCNT >> 11 & 1);
-				BG[2].affine = mode >= 1;
-				BG[3].affine = mode == 2;
-
-				for (int i = 3; i >= 0; i--)
+				// Sort by priority
+				for (int i = 0; i < 4; i++)
 				{
-					if (BG[0].visible && BG[0].priority == i)
-						BG[0].draw_mode0(x_current >> 2, y_current);
-					if (BG[1].visible && BG[1].priority == i)
-						BG[1].draw_mode0(x_current >> 2, y_current);
-					if (BG[2].visible && BG[2].priority == i)
-						BG[2].draw_mode0(x_current >> 2, y_current);
-					if (BG[3].visible && BG[3].priority == i)
-						BG[3].draw_mode0(x_current >> 2, y_current);
+					// Draw BG0-3 if matches priority and window conditions fit
+					for (int b = 0; b < 4; b++)
+					{
+						bool draw = BG[b].visible && BG[b].priority == i;
+
+						/*if (WIN[0].used || WIN[1].used || WINOBJ.used)
+						{
+							bool is_winin = false;
+
+							// Check OBJ attributes
+							if (OBJ.visible && WINOBJ.used)
+							{
+								// TO-DO
+								is_winin = true;
+							}
+
+							else if (WIN[1].used && x_adj >= WIN[1].x1 && x_adj < WIN[1].x2
+											&& y_current >= WIN[1].y1 && y_current < WIN[1].y2)
+							{
+								draw = draw && WIN[1].show_bg[b];
+								is_winin = true;
+							}
+
+							else if (WIN[0].used && x_adj >= WIN[0].x1 && x_adj < WIN[0].x2
+											&& y_current >= WIN[0].y1 && y_current < WIN[0].y2)
+							{
+								draw = draw && WIN[0].show_bg[b];
+								is_winin = true;
+							}
+
+							if (!is_winin)
+								draw = draw && WINOUT.show_bg[b];
+						}*/
+
+						if (draw)
+							BG[b].draw_mode0(x_adj, y_current);
+					}
+
+					// Draw OBJ (TO-DO)
 				}
 				break;
 			}
