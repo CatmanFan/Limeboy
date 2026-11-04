@@ -21,7 +21,7 @@ static void CPU_LOG(const bool must_log, const uint32_t pc, const char* fmt, ...
 	va_start(args, fmt);
 	vsnprintf(szBuff, sizeof(szBuff), fmt, args);
 	va_end(args);
-	printf("[ARMv4:%08X] %s\n", pc, szBuff);
+	printf("[ARMv4:%08X] %s\n", (unsigned int)pc, szBuff);
 }
 
 /** NOTE:
@@ -354,11 +354,11 @@ void Limeboy::AGB::ARM7TDMI::thumb_add_sub(struct Pipeline &instr)
 
 	if (I)
 	{
-		sprintf(operand_log, "#%d", operand);
+		sprintf(operand_log, "#%d", (unsigned int)operand);
 	}
 	else
 	{
-		sprintf(operand_log, "R%d", operand);
+		sprintf(operand_log, "R%d", (unsigned int)operand);
 		operand = R[operand];
 	}
 
@@ -399,7 +399,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(struct Pipeline &instr)
 	char Rlist_log[64];
 	bool R_bit = instr.halfword >> 8 & 1;
 	bool L = instr.halfword >> 11 & 1;
-	
+
 	int set_bits = 0;
 	{
 		bool Rlist_log_first = true;
@@ -770,7 +770,6 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldm_stm(struct Pipeline &instr)
 	}
 
 	uint32_t address = R[Rb];
-	uint32_t address_end = R[Rb] + (set_bits << 2) - 4;
 
 	if (L)
 	{
@@ -799,7 +798,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldm_stm(struct Pipeline &instr)
 		}
 	}
 
-	assert(address_end == address - 4);
+	assert((R[Rb] + (set_bits << 2) - 4) == address - 4);
 	R[Rb] += (set_bits << 2);
 }
 

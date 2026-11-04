@@ -38,7 +38,7 @@ static void CPU_LOG(const bool must_log, const uint32_t pc, const char* fmt, ...
 	va_start(args, fmt);
 	vsnprintf(szBuff, sizeof(szBuff), fmt, args);
 	va_end(args);
-	printf("[ARMv4:%08X] %s\n", pc, szBuff);
+	printf("[ARMv4:%08X] %s\n", (unsigned int)pc, szBuff);
 }
 
 void Limeboy::AGB::ARM7TDMI::arm_bx(struct Pipeline &instr)
@@ -61,7 +61,7 @@ void Limeboy::AGB::ARM7TDMI::arm_b_bl(struct Pipeline &instr)
 
 	if (L) register_set(R14, instr.addr + 4);
 
-	// Mask and sign-extend 
+	// Mask and sign-extend
 	uint32_t offset = (instr.word & 0xFFFFFF) << 2;
 	if (offset & 0b00000010'00000000'00000000'00000000) offset |= 0b11111100'00000000'00000000'00000000;
 	R[15] += static_cast<int32_t>(offset);
@@ -252,8 +252,8 @@ void Limeboy::AGB::ARM7TDMI::arm_ldr_str(struct Pipeline &instr)
 		// !I = Uses immediate value offset
 		offset = instr.word & 0xFFF;
 
-		if (P) sprintf(offset_log, "[R%d,%s#%d]%s", Rn, U ? "+" : "-", offset, W ? "!" : "");
-		else   sprintf(offset_log, "[R%d],%s#%d", Rn, U ? "+" : "-", offset);
+		if (P) sprintf(offset_log, "[R%d,%s#%d]%s", Rn, U ? "+" : "-", (unsigned int)offset, W ? "!" : "");
+		else   sprintf(offset_log, "[R%d],%s#%d", Rn, U ? "+" : "-", (unsigned int)offset);
 	}
 
 	CPU_LOG(AGB::must_log, instr.addr, "%s%s%s%s R%d,%s", L ? "LDR" : "STR", ARM_COND_NAME, B ? "B" : "", !P && W ? "T" : "", Rd, offset_log);
@@ -322,7 +322,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 			carry_out = operand2 & 1;
 			operand2 = ((operand2 & 0xFFFFFFFE) >> 1) | ((operand2 & 1) << 31);
 		}
-		sprintf(operand_log, "#%u", operand2);
+		sprintf(operand_log, "#%u", (unsigned int)operand2);
 	}
 	else
 	{
@@ -633,8 +633,8 @@ void Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh(struct Pipeline &instr)
 		// I = Uses immediate value offset
 		offset = ((instr.word >> 4) & 0xF0) | (instr.word & 0x0F);
 
-		if (P) sprintf(offset_log, "[R%d,#%d]%s", Rn, offset, W ? "!" : "");
-		else   sprintf(offset_log, "[R%d],#%d", Rn, offset);
+		if (P) sprintf(offset_log, "[R%d,#%d]%s", Rn, (unsigned int)offset, W ? "!" : "");
+		else   sprintf(offset_log, "[R%d],#%d", Rn, (unsigned int)offset);
 	}
 
 	CPU_LOG(AGB::must_log, instr.addr, "%s%s%s%s R%d,%s", L ? "LDR" : "STR", ARM_COND_NAME, S && H ? "SH" : S && !H ? "SB" : !S && H ? "H" : "??", !P && W ? "T" : "", Rd, offset_log);

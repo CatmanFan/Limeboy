@@ -7,13 +7,19 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # -------------------------------------------
 add_executable(${PROJECT_NAME})
 if (WIN32)
-target_compile_definitions(${PROJECT_NAME} PRIVATE _WIN32)
+	target_compile_definitions(${PROJECT_NAME} PRIVATE _WIN32)
+	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -Wall -Wimplicit-fallthrough)
+
+	# GPROF compatibility
+	# set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -no-pie -g -pg")
+	# target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -Wall)
 elseif (APPLE)
-# ...
+	# ...
+	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -Wall -Wimplicit-fallthrough)
 else()
-dkp_target_generate_symbol_list(${PROJECT_NAME})
+	dkp_target_generate_symbol_list(${PROJECT_NAME})
+	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -Wall -Wimplicit-fallthrough)
 endif()
-target_compile_options(${PROJECT_NAME} PRIVATE -O2 -Wall -Wimplicit-fallthrough)
 # -------------------------------------------
 
 # Core source files
@@ -55,7 +61,33 @@ if (WIN32 OR APPLE)
 	)
 
 	target_sources(${PROJECT_NAME} PRIVATE
-		src/main.cpp
+		src/main_sdl2.cpp
+	)
+# -------------------------------------------
+endif()
+
+if (NINTENDO_3DS)
+# -------------------------------------------
+	# Libraries
+	# ************
+	target_link_libraries(${PROJECT_NAME} PRIVATE -lcitro2d -lcitro3d)
+
+	# Source files/directories
+	# ************
+	target_sources(${PROJECT_NAME} PRIVATE
+		src/main_3ds.cpp
+	)
+
+	# Build package
+	# ************
+	ctr_generate_smdh(${PROJECT_NAME}.smdh
+		NAME "Limeboy"
+		DESCRIPTION "GB/GBA emulator (experimental)"
+		AUTHOR "Mr._Lechkar"
+	)
+
+	ctr_create_3dsx(${PROJECT_NAME}
+		SMDH ${PROJECT_NAME}.smdh
 	)
 # -------------------------------------------
 endif()

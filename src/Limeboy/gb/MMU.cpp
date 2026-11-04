@@ -7,7 +7,7 @@
 
 using namespace Limeboy;
 
-uint8_t DMG::MMU::read8(uint16_t addr)
+uint8_t Limeboy::DMG::MMU::read8(uint16_t addr)
 {
 	switch (addr)
 	{
@@ -26,14 +26,19 @@ uint8_t DMG::MMU::read8(uint16_t addr)
 			break;
 
 		case 0xFF41:
-			return ((LCDC & 0x80) ? (memory[addr] & 0b01111000) : (memory[addr] & 0b01111111)) | 0b10000000;
+			if (LCDC & 0x80)
+				return memory[addr];
+			else
+				return memory[addr] & 0b01111000;
 
 		default:
 			// Access denied if VRAM/OAM is being accessed by PPU
 			if (LCDC & 0x80)
 			{
-				if (addr >= 0x8000 && addr <= 0x9FFF && (DMG::mmu.memory[0xFF41] & 0b11) == 3) return 0xFF;
-				if (addr >= 0xFE00 && addr <= 0xFE9F && (DMG::mmu.memory[0xFF41] & 0b11) >= 2) return 0xFF;
+				if (addr >= 0x8000 && addr <= 0x9FFF && (DMG::mmu.memory[0xFF41] & 0b11) == 3)
+					return 0xFF;
+				if (addr >= 0xFE00 && addr <= 0xFE9F && (DMG::mmu.memory[0xFF41] & 0b11) >= 2)
+					return 0xFF;
 			}
 
 			switch (memory[0x0147])
@@ -47,25 +52,10 @@ uint8_t DMG::MMU::read8(uint16_t addr)
 				case 0x03: // MBC1+RAM+Battery
 					if (addr >= 0xA000 && addr <= 0xBFFF)
 					{
-						if (!mbc1.ram_enable) return 0xFF;
-						else if (mbc1.banking_mode == 1 && mmu.rom.is_open())
-						{
-							char byte;
-							mmu.rom.seekg(((mbc1.ram_bank_num & 0b11) << 12) | (addr & 0x3FFF), std::ios::beg);
-							mmu.rom.get(byte);
-							return byte;
-						}
-					}
-
-					if (addr >= 0x4000 && addr <= 0x7FFF && rom.is_open())
-					{
-						if ((mbc1.rom_bank_num & 0b11111) == 0) mbc1.rom_bank_num |= 1;
-
-						// printf("[MBC1] ROM bank: %02X\n", mbc1.rom_bank_num);
-						char byte;
-						mmu.rom.seekg(0x4000*mbc1.rom_bank_num + (addr & 0x3FFF), std::ios::beg);
-						mmu.rom.get(byte);
-						return byte;
+						if (!mbc1.ram_enable)
+							return 0xFF;
+						else if (mbc1.banking_mode == 1)
+							return memory[addr];
 					}
 
 					return memory[addr];
@@ -74,7 +64,7 @@ uint8_t DMG::MMU::read8(uint16_t addr)
 	}
 }
 
-void DMG::MMU::write8(uint16_t addr, uint8_t value)
+void Limeboy::DMG::MMU::write8(uint16_t addr, uint8_t value)
 {
 	switch (addr)
 	{
@@ -84,7 +74,7 @@ void DMG::MMU::write8(uint16_t addr, uint8_t value)
 			{
 				// char c = memory[addr];
 				// printf("%c", c);
-				memory[0xFF02] = 0x0;
+				memory[0xFF02] = 0x00;
 			}
 			break;
 
@@ -99,7 +89,8 @@ void DMG::MMU::write8(uint16_t addr, uint8_t value)
 
 		case 0xFF46: // Bare emulation of OAM DMA
 			memory[addr] = value;
-			memcpy(&memory[0xFE00], &memory[value << 8], 0x9F);
+			value <<= 8;
+			memcpy(&memory[0xFE00], &memory[value], 0x9F);
 			break;
 
 		default:
@@ -107,17 +98,20 @@ void DMG::MMU::write8(uint16_t addr, uint8_t value)
 			{
 				// Block writing to VRAM if it is being accessed by the PPU
 				// (This affects static block visibility in Tetris due to using BG/Window)
-				// if (addr >= 0x8000 && addr <= 0x9FFF && (DMG::mmu.memory[0xFF41] & 0b11) == 3) return;
+				// if (addr >= 0x8000 && addr <= 0x9FFF && (DMG::mmu.memory[0xFF41] & 0b11) == 3)
+					// return;
 
 				// Block writing to OAM if it is being accessed by the PPU
-				if (addr >= 0xFE00 && addr <= 0xFE9F && (DMG::mmu.memory[0xFF41] & 0b11) >= 2) return;
+				if (addr >= 0xFE00 && addr <= 0xFE9F && (DMG::mmu.memory[0xFF41] & 0b11) >= 2)
+					return;
 			}
 
 			switch (memory[0x0147])
 			{
 				default:
 				case 0x00: // No MBC
-					if (addr >= 0x8000) memory[addr] = value;
+					if (addr >= 0x8000)
+						memory[addr] = value;
 					break;
 
 				case 0x01: // MBC1
@@ -129,7 +123,10 @@ void DMG::MMU::write8(uint16_t addr, uint8_t value)
 
 					// ROM Bank Number register
 					else if (addr >= 0x2000 && addr <= 0x3FFF)
+					{
 						mbc1.rom_bank_num = value & 0b11111;
+						mbc1_update_rom_bank();
+					}
 
 					else if (addr >= 0x4000 && addr <= 0x5FFF)
 					{
@@ -137,11 +134,16 @@ void DMG::MMU::write8(uint16_t addr, uint8_t value)
 						if (memory[0x0148] >= 0x05) {
 							mbc1.rom_bank_num &= 0b11111;
 							mbc1.rom_bank_num |= (value & 0b1100000);
+							mbc1_update_rom_bank();
 						}
 
 						// RAM Bank register (32 KiB RAM)
 						else if (memory[0x0149] == 0x03)
+						{
 							mbc1.ram_bank_num = value & 0b11;
+							if (mbc1.banking_mode == 1)
+								mbc1_update_ram_bank();
+						}
 					}
 
 					// Banking Mode Select register

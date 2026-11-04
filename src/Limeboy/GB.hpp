@@ -5,8 +5,8 @@
 #include <cstdlib>
 #include <cstdint>
 #include <cassert>
-#include <deque>
-#include <functional>
+// #include <deque>
+// #include <functional>
 #include <cmath>
 #include <algorithm>
 #include <array>
@@ -17,11 +17,11 @@ namespace Limeboy
 	{
 		static inline struct CPU
 		{
-			std::deque<std::function<void()>> ops;
+			// std::deque<std::function<void()>> ops;
 			uint8_t opcode;
 			uint8_t tmp_8[2];
 			uint16_t tmp_16[2];
-			static inline uint8_t ticks = 0;
+			static inline uint8_t cycles = 0;
 
 			static inline uint8_t A = 0;
 			static inline uint8_t B = 0;
@@ -43,15 +43,40 @@ namespace Limeboy
 			static inline bool fSTOP = false;
 			static inline bool fHANG = false;
 
-			void request_int(uint8_t value)
-			{
-				// fIME = true;
-				DMG::mmu.memory[0xFF0F] |= value;
-			}
+			inline uint16_t BC_get() { uint16_t v = B; v <<= 8; v |= C; return v; }
+			inline uint16_t DE_get() { uint16_t v = D; v <<= 8; v |= E; return v; }
+			inline uint16_t HL_get() { uint16_t v = H; v <<= 8; v |= L; return v; }
+			inline uint16_t AF_get() { uint16_t v = A; v <<= 8; v |= (fZ << 7); v |= (fN << 6); v |= (fH << 5); v |= (fC << 4); return v; }
 
 			void step();
-			void decode();
-			size_t handle_interrupts();
+			inline void request_int(uint8_t flag) { DMG::mmu.memory[0xFF0F] |= flag; }
+			inline void handle_interrupts(uint8_t flag);
+
+			inline void reset()
+			{
+				cycles = 0;
+
+				A = 0;
+				B = 0;
+				C = 0;
+				D = 0;
+				E = 0;
+				H = 0;
+				L = 0;
+				SP = 0;
+				PC = 0;
+
+				fZ = false;
+				fN = false;
+				fH = false;
+				fC = false;
+
+				fIME = false;
+				fHALT = false;
+				fSTOP = false;
+				fHANG = false;
+			}
+			CPU() { reset(); }
 		} cpu;
 
 		static inline struct PPU
@@ -85,7 +110,6 @@ namespace Limeboy
 				bool priority;
 			};
 			std::array<struct Object, 10> objs;
-			void update_objs();
 
 			int render_dot;
 			bool stat_line;
@@ -105,11 +129,13 @@ namespace Limeboy
 			} palette;
 
 			void step();
-			int get_bg_window_pixel(int16_t dot, int16_t scanline, uint8_t tilemap);
-			// void render_planes();
-			void set_stat_line();
-			void set_mode(size_t mode);
-			void add_penalty(size_t num);
+			inline int get_bg_window_pixel(int16_t dot, int16_t scanline, uint8_t tilemap);
+			inline uint8_t get_obj_pixel(int16_t dot, int16_t scanline, uint8_t obj);
+			inline void update_objs();
+			inline void set_stat_line();
+			inline void set_mode(uint8_t mode);
+			inline void add_penalty(size_t num);
+			inline void draw(uint8_t x, uint8_t y);
 
 			PPU()
 			{
@@ -162,11 +188,15 @@ namespace Limeboy
 		} ppu;
 
 		uint32_t *get_video() { return ppu.lcd; }
-		bool bios_loaded = false;
 
 		static inline struct MMU
 		{
 			static inline std::ifstream rom;
+
+			static inline uint8_t bootrom[0x100];
+			static inline bool bootrom_active = false;
+			static inline bool bootrom_loaded = false;
+
 			static inline uint8_t memory[0x10000];
 			static inline struct
 			{
@@ -175,6 +205,24 @@ namespace Limeboy
 				uint8_t ram_bank_num;
 				uint8_t banking_mode;
 			} mbc1;
+			uint16_t rom_banks;
+
+			inline void mbc1_update_ram_bank()
+			{
+				rom.seekg((mbc1.ram_bank_num & 0b11) << 12, std::ios::beg);
+				rom.read((char *)&memory[0xA000], 0x1FFF);
+			}
+
+			inline void mbc1_update_rom_bank()
+			{
+				if ((mbc1.rom_bank_num & 0b11111) == 0)
+					mbc1.rom_bank_num |= 1;
+				if (mbc1.rom_bank_num >= rom_banks)
+					mbc1.rom_bank_num -= rom_banks;
+
+				rom.seekg(mbc1.rom_bank_num * 0x4000, std::ios::beg);
+				rom.read((char *)&memory[0x4000], 0x3FFF);
+			}
 
 			uint8_t read8(uint16_t addr);
 			void write8(uint16_t addr, uint8_t value);
@@ -193,11 +241,19 @@ namespace Limeboy
 
 				// membank controllers
 				mbc1 = {0};
+
+				// bootrom data
+				if (bootrom_loaded)
+				{
+					memcpy(&memory[0], &bootrom[0], 0x100);
+					bootrom_active = true;
+				}
 			}
 
 			MMU()
 			{
-				memset(mmu.memory, 0, sizeof(mmu.memory));
+				memset(memory, 0, sizeof(memory));
+				memset(bootrom, 0, sizeof(bootrom));
 			}
 
 			~MMU()
@@ -217,14 +273,11 @@ namespace Limeboy
 		void reset()
 		{
 			mmu.reset();
+			cpu.reset();
+			timer_cycles = 0;
+			timer_div_cycles = 0;
 
-			// when using BIOS
-			if (bios_loaded)
-			{
-				cpu = CPU();
-				cpu.PC = 0;
-			}
-			else
+			if (!mmu.bootrom_active)
 			{
 				// Simulate hand-off to cartridge ROM
 				// assume DMG (not DMG0) boot ROM
@@ -314,9 +367,6 @@ namespace Limeboy
 				mmu.memory[0xFF70] = 0xF8;
 				mmu.memory[0xFFFF] = 0x00;
 			}
-
-			timer_cycles = 0;
-			timer_div_cycles = 0;
 		}
 
 		static void update_timer()
@@ -377,17 +427,16 @@ namespace Limeboy
 
 		void step()
 		{
-			cpu.handle_interrupts();
 			cpu.step();
 			ppu.step();
 			update_timer();
 
 			// Unload boot ROM if needed to allow space for interrupt vectors
-			if (bios_loaded && cpu.PC > 0x100)
+			if (mmu.bootrom_active && cpu.PC > 0x100)
 			{
 				mmu.rom.seekg(0, std::ios::beg);
-				mmu.rom.read((char*)&mmu.memory[0], 0x8000);
-				bios_loaded = false;
+				mmu.rom.read((char*)&mmu.memory[0], 0x100);
+				mmu.bootrom_active = false;
 			}
 		}
 
@@ -402,13 +451,16 @@ namespace Limeboy
 		{
 			if (is_bootrom)
 			{
-				std::ifstream bootrom(path.c_str(), std::ios::binary);
-				if (bootrom.is_open())
+				std::ifstream bootrom_fs(path.c_str(), std::ios::binary);
+				if (bootrom_fs.is_open())
 				{
-					bios_loaded = true;
-					bootrom.seekg(0, std::ios::beg);
-					bootrom.read((char*)&mmu.memory[addr], 0x100);
-					bootrom.close();
+					bootrom_fs.seekg(0, std::ios::beg);
+					bootrom_fs.read((char*)mmu.bootrom, 0x100);
+					bootrom_fs.close();
+
+					memcpy(mmu.memory, mmu.bootrom, sizeof(mmu.bootrom));
+					mmu.bootrom_active = true;
+					mmu.bootrom_loaded = true;
 				}
 			}
 			else
@@ -416,7 +468,7 @@ namespace Limeboy
 				if (mmu.rom.is_open())
 					mmu.rom.close();
 
-				mmu.rom.open(path.c_str(), std::ios::in | std::ios::binary);
+				mmu.rom.open(path.c_str(), std::ios::binary);
 				if (mmu.rom.is_open())
 				{
 					mmu.rom.seekg(0, std::ios::end);
@@ -425,6 +477,22 @@ namespace Limeboy
 					// Always read first 16KB ROM bank
 					mmu.rom.seekg(0, std::ios::beg);
 					mmu.rom.read((char*)&mmu.memory[addr], (size > 0x8000 ? 0x8000 : size));
+
+					switch (mmu.memory[0x0148])
+					{
+						default: mmu.rom_banks = 2; break;
+						case 0x01: mmu.rom_banks = 4; break;
+						case 0x02: mmu.rom_banks = 8; break;
+						case 0x03: mmu.rom_banks = 16; break;
+						case 0x04: mmu.rom_banks = 32; break;
+						case 0x05: mmu.rom_banks = 64; break;
+						case 0x06: mmu.rom_banks = 128; break;
+						case 0x07: mmu.rom_banks = 256; break;
+						case 0x08: mmu.rom_banks = 512; break;
+						case 0x52: mmu.rom_banks = 72; break;
+						case 0x53: mmu.rom_banks = 80; break;
+						case 0x54: mmu.rom_banks = 96; break;
+					}
 
 					switch (mmu.memory[0x0147])
 					{
