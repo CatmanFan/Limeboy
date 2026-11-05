@@ -16,6 +16,7 @@ The following resources were used in the making of this project:
   * [Development of Coffee GB - Rekawek.eu](https://blog.rekawek.eu/2017/02/09/coffee-gb/)
   * [Gameboy - CodeSlinger.co.uk](http://www.codeslinger.co.uk/pages/projects/gameboy.html)
   <!-- * [Development of Play Kid - Toni Sagristà](https://tonisagrista.com/blog/2026/playkid/) -->
+  * [An Introduction to Game Boy Emulation Using the Rust Programming Language](https://aquova.net/emudev/gb/index.html)
 * [How Graphics worked on the Nintendo Game Boy | MVG](https://www.youtube.com/watch?v=zQE1K074v3s)
 
 #### Sharp SM83

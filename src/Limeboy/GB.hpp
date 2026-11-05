@@ -10,6 +10,7 @@
 #include <cmath>
 #include <algorithm>
 #include <array>
+#include <vector>
 
 namespace Limeboy
 {
@@ -191,63 +192,67 @@ namespace Limeboy
 
 		static inline struct MMU
 		{
-			static inline std::ifstream rom;
+			static inline uint8_t memory[0x10000];
+
+			static inline std::vector<uint8_t> rom;
+			static inline std::vector<uint8_t> ram;
+			int rom_banks;
+			int ram_banks;
+
+			static inline struct MBC1
+			{
+				uint8_t rom_bank_lower;
+				uint8_t rom_bank_upper;
+
+				uint8_t ram_bank;
+				bool ram_enable;
+
+				bool adv_bank_switch;
+
+				MBC1()
+				{
+					adv_bank_switch = false;
+
+					rom_bank_lower = 0x01;
+					rom_bank_upper = 0x00;
+
+					ram_bank = 0x00;
+					ram_enable = false;
+
+					// copy first two ROM banks
+					if (MMU::rom.size() >= 0x8000)
+						memcpy(&MMU::memory[0x0000], &MMU::rom[0x0000], 0x8000);
+
+					// copy first RAM bank
+					if (MMU::ram.size() >= 0x2000)
+						memcpy(&MMU::memory[0xA000], &MMU::ram[0x0000], 0x2000);
+				}
+			} mbc1;
 
 			static inline uint8_t bootrom[0x100];
 			static inline bool bootrom_active = false;
 			static inline bool bootrom_loaded = false;
-
-			static inline uint8_t memory[0x10000];
-			static inline struct
-			{
-				bool ram_enable;
-				uint8_t rom_bank_num;
-				uint8_t ram_bank_num;
-				uint8_t banking_mode;
-			} mbc1;
-			uint16_t rom_banks;
-
-			inline void mbc1_update_ram_bank()
-			{
-				rom.seekg((mbc1.ram_bank_num & 0b11) << 12, std::ios::beg);
-				rom.read((char *)&memory[0xA000], 0x1FFF);
-			}
-
-			inline void mbc1_update_rom_bank()
-			{
-				if ((mbc1.rom_bank_num & 0b11111) == 0)
-					mbc1.rom_bank_num |= 1;
-				if (mbc1.rom_bank_num >= rom_banks)
-					mbc1.rom_bank_num -= rom_banks;
-
-				rom.seekg(mbc1.rom_bank_num * 0x4000, std::ios::beg);
-				rom.read((char *)&memory[0x4000], 0x3FFF);
-			}
 
 			uint8_t read8(uint16_t addr);
 			void write8(uint16_t addr, uint8_t value);
 
 			static inline void reset()
 			{
-				// clear RAM banks
-				memset(&memory[0x8000], 0, 0x2000*sizeof(uint8_t)); // VRAM
-				memset(&memory[0xA000], 0, 0x2000*sizeof(uint8_t)); // exRAM
-				memset(&memory[0xC000], 0, 0x1000*sizeof(uint8_t)); // WRAM
-				memset(&memory[0xD000], 0, 0x1000*sizeof(uint8_t)); // WRAM
-
-				// hardware registers
-				memory[0xFF00] = 0x0F; // Set all buttons released
-				memset(&memory[0xFF01], 0, 0xFE);
-
-				// membank controllers
-				mbc1 = {0};
+				mbc1 = MBC1();
 
 				// bootrom data
 				if (bootrom_loaded)
-				{
-					memcpy(&memory[0], &bootrom[0], 0x100);
 					bootrom_active = true;
-				}
+
+				// hardware registers
+				mmu.memory[0xFF00] = 0x0F; // Set all buttons released
+				memset(&mmu.memory[0xFF01], 0, 0xFE);
+
+				// clear other RAM banks
+				memset(&mmu.memory[0x8000], 0, 0x2000); // VRAM
+				memset(&mmu.memory[0xA000], 0, 0x2000); // exRAM
+				memset(&mmu.memory[0xC000], 0, 0x1000); // WRAM
+				memset(&mmu.memory[0xD000], 0, 0x1000); // WRAM
 			}
 
 			MMU()
@@ -258,7 +263,7 @@ namespace Limeboy
 
 			~MMU()
 			{
-				if (mmu.rom.is_open()) mmu.rom.close();
+				rom.clear();
 			}
 		} mmu;
 
@@ -272,8 +277,8 @@ namespace Limeboy
 		/// Simulates the reset routine of the CPU and clears other relevant parts.
 		void reset()
 		{
-			mmu.reset();
 			cpu.reset();
+			mmu.reset();
 			timer_cycles = 0;
 			timer_div_cycles = 0;
 
@@ -296,13 +301,8 @@ namespace Limeboy
 				cpu.fN = false;
 				cpu.fH = true;
 				cpu.fC = true;
-				if (mmu.rom.is_open())
-				{
-					char checksum;
-					mmu.rom.seekg(0x14D, std::ios::beg);
-					mmu.rom.get(checksum);
-					if (checksum == 0x00) cpu.fH = cpu.fC = false;
-				}
+				if (mmu.rom[0x14D] == 0x00)
+					cpu.fH = cpu.fC = false;
 
 				cpu.fIME = false;
 				cpu.fHALT = false;
@@ -433,18 +433,13 @@ namespace Limeboy
 
 			// Unload boot ROM if needed to allow space for interrupt vectors
 			if (mmu.bootrom_active && cpu.PC > 0x100)
-			{
-				mmu.rom.seekg(0, std::ios::beg);
-				mmu.rom.read((char*)&mmu.memory[0], 0x100);
 				mmu.bootrom_active = false;
-			}
 		}
 
 		void run_frame()
 		{
-			do {
+			for (int i = 0; i < 70221; i++)
 				step();
-			} while (DMG::mmu.memory[0xFF44] != 0 /* LY */ || ppu.LX.current != 0);
 		}
 
 		void load_file(uint16_t addr, const std::string &path, bool is_bootrom)
@@ -465,20 +460,19 @@ namespace Limeboy
 			}
 			else
 			{
-				if (mmu.rom.is_open())
-					mmu.rom.close();
-
-				mmu.rom.open(path.c_str(), std::ios::binary);
-				if (mmu.rom.is_open())
+				mmu.rom.clear();
+				std::ifstream rom_fs(path.c_str(), std::ios::binary);
+				if (rom_fs.is_open())
 				{
-					mmu.rom.seekg(0, std::ios::end);
-					size_t size = static_cast<size_t>(mmu.rom.tellg());
+					rom_fs.seekg(0, std::ios::end);
+					size_t size = static_cast<size_t>(rom_fs.tellg());
+					mmu.rom.reserve(size);
+					mmu.rom.resize(size, 0);
 
-					// Always read first 16KB ROM bank
-					mmu.rom.seekg(0, std::ios::beg);
-					mmu.rom.read((char*)&mmu.memory[addr], (size > 0x8000 ? 0x8000 : size));
+					rom_fs.seekg(0, std::ios::beg);
+					rom_fs.read((char*)&mmu.rom[addr], size);
 
-					switch (mmu.memory[0x0148])
+					switch (mmu.rom[0x0148])
 					{
 						default: mmu.rom_banks = 2; break;
 						case 0x01: mmu.rom_banks = 4; break;
@@ -494,15 +488,28 @@ namespace Limeboy
 						case 0x54: mmu.rom_banks = 96; break;
 					}
 
-					switch (mmu.memory[0x0147])
+					switch (mmu.rom[0x0149])
+					{
+						default: mmu.ram_banks = 0; break;
+						case 0x02: mmu.ram_banks = 1; break;
+						case 0x03: mmu.ram_banks = 4; break;
+						case 0x04: mmu.ram_banks = 16; break;
+						case 0x05: mmu.ram_banks = 8; break;
+					}
+
+					size = mmu.ram_banks * 0x2000;
+					mmu.ram.reserve(size);
+					mmu.ram.resize(size, 0);
+
+					switch (mmu.rom[0x0147])
 					{
 						default: printf("Loaded ROM"); break;
 						case 0x00: printf("Loaded unmapped ROM"); break;
 						case 0x08: printf("Loaded unmapped ROM+RAM"); break;
 						case 0x09: printf("Loaded unmapped ROM+RAM+Battery"); break;
-						case 0x01: printf("Loaded MBC1 ROM"); break;
-						case 0x02: printf("Loaded MBC1 ROM+RAM"); break;
-						case 0x03: printf("Loaded MBC1 ROM+RAM+Battery"); break;
+						case 0x01: mmu.mbc1 = MMU::MBC1(); printf("Loaded MBC1 ROM"); break;
+						case 0x02: mmu.mbc1 = MMU::MBC1(); printf("Loaded MBC1 ROM+RAM"); break;
+						case 0x03: mmu.mbc1 = MMU::MBC1(); printf("Loaded MBC1 ROM+RAM+Battery"); break;
 						case 0x05: printf("Loaded MBC2 ROM"); break;
 						case 0x06: printf("Loaded MBC2 ROM+Battery"); break;
 						case 0x0B: printf("Loaded MMM01 ROM"); break;
@@ -510,7 +517,7 @@ namespace Limeboy
 						case 0x0D: printf("Loaded MMM01 ROM+RAM+Battery"); break;
 					}
 
-					switch (mmu.memory[0x0143])
+					switch (mmu.rom[0x0143])
 					{
 						case 0x80: printf(", optimized for CGB"); break;
 						case 0xC0: printf(", which is CGB-exclusive"); break;
@@ -518,8 +525,8 @@ namespace Limeboy
 					printf(": ");
 					for (int i = 0; i < 16; i++)
 					{
-						if (mmu.memory[0x0134+i] == 0x00) break;
-						else printf("%c", mmu.memory[0x0134+i]);
+						if (mmu.rom[0x0134+i] == 0x00) break;
+						else printf("%c", mmu.rom[0x0134+i]);
 					}
 					printf("\n");
 				}

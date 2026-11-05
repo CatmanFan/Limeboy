@@ -41,24 +41,24 @@ uint8_t Limeboy::DMG::MMU::read8(uint16_t addr)
 					return 0xFF;
 			}
 
-			switch (memory[0x0147])
+			if (bootrom_active && addr < 0x100)
+				return bootrom[addr];
+
+			switch (rom[0x0147])
 			{
+				// No MBC
 				default:
-				case 0x00: // No MBC
+				case 0x00:
 					return memory[addr];
 
-				case 0x01: // MBC1
-				case 0x02: // MBC1+RAM
-				case 0x03: // MBC1+RAM+Battery
-					if (addr >= 0xA000 && addr <= 0xBFFF)
-					{
-						if (!mbc1.ram_enable)
-							return 0xFF;
-						else if (mbc1.banking_mode == 1)
-							return memory[addr];
-					}
-
-					return memory[addr];
+				// MBC1
+				case 0x01: case 0x02: case 0x03:
+				{
+					if (addr >= 0xA000 && addr < 0xC000 && !mbc1.ram_enable)
+						return 0xFF;
+					else
+						return memory[addr];
+				}
 			}
 			break;
 	}
@@ -89,8 +89,7 @@ void Limeboy::DMG::MMU::write8(uint16_t addr, uint8_t value)
 
 		case 0xFF46: // Bare emulation of OAM DMA
 			memory[addr] = value;
-			value <<= 8;
-			memcpy(&memory[0xFE00], &memory[value], 0x9F);
+			memcpy(&memory[0xFE00], &memory[value << 8], 0x9F);
 			break;
 
 		default:
@@ -106,54 +105,85 @@ void Limeboy::DMG::MMU::write8(uint16_t addr, uint8_t value)
 					return;
 			}
 
-			switch (memory[0x0147])
+			switch (rom[0x0147])
 			{
+				// No MBC
 				default:
-				case 0x00: // No MBC
+				case 0x00:
 					if (addr >= 0x8000)
 						memory[addr] = value;
 					break;
 
-				case 0x01: // MBC1
-				case 0x02: // MBC1+RAM
-				case 0x03: // MBC1+RAM+Battery
-					// RAM Enable register
-					if (addr >= 0x0000 && addr <= 0x1FFF)
-						mbc1.ram_enable = value & 0x0A;
-
-					// ROM Bank Number register
-					else if (addr >= 0x2000 && addr <= 0x3FFF)
+				// MBC1
+				case 0x01: case 0x02: case 0x03:
+				{
+					// RAM Enable Register
+					if (addr >= 0x0000 && addr < 0x2000)
 					{
-						mbc1.rom_bank_num = value & 0b11111;
-						mbc1_update_rom_bank();
+						mbc1.ram_enable = (value & 0xF) == 0xA;
+						return;
 					}
 
-					else if (addr >= 0x4000 && addr <= 0x5FFF)
+					// ROM Bank Register
+					if (addr >= 0x2000 && addr < 0x4000)
 					{
-						// Upper Bits of ROM Bank register (1 MiB or larger ROM)
-						if (memory[0x0148] >= 0x05) {
-							mbc1.rom_bank_num &= 0b11111;
-							mbc1.rom_bank_num |= (value & 0b1100000);
-							mbc1_update_rom_bank();
-						}
+						mbc1.rom_bank_lower = value & 0x1F;
+						if (mbc1.rom_bank_lower == 0)
+							mbc1.rom_bank_lower = 1;
 
-						// RAM Bank register (32 KiB RAM)
-						else if (memory[0x0149] == 0x03)
+						uint8_t current_bank = mbc1.rom_bank_lower | mbc1.rom_bank_upper;
+						if (rom_banks < current_bank)
+							current_bank %= rom_banks;
+
+						memcpy(&MMU::memory[0x4000], &MMU::rom[current_bank * 0x4000], 0x4000);
+						return;
+					}
+
+					// RAM Bank or Upper ROM Bank Register
+					else if (addr >= 0x4000 && addr < 0x6000)
+					{
+						if (ram_banks == 4 && mbc1.ram_enable && mbc1.adv_bank_switch)
 						{
-							mbc1.ram_bank_num = value & 0b11;
-							if (mbc1.banking_mode == 1)
-								mbc1_update_ram_bank();
+							// Copy old RAM bank to array
+							memcpy(&MMU::ram[mbc1.ram_bank * 0x2000], &MMU::memory[0xA000], 0x2000);
+
+							// Copy existing contents of new bank to virtual memory
+							mbc1.ram_bank = value & 3;
+							memcpy(&MMU::memory[0xA000], &MMU::ram[mbc1.ram_bank * 0x2000], 0x2000);
 						}
+						else if (rom_banks >= 64 && mbc1.adv_bank_switch)
+						{
+							mbc1.rom_bank_upper = (value & 3) << 5;
+
+							uint8_t current_bank = mbc1.rom_bank_lower | mbc1.rom_bank_upper;
+							if (rom_banks < current_bank)
+								current_bank %= rom_banks;
+
+							memcpy(&MMU::memory[0x0000], &MMU::rom[mbc1.rom_bank_upper * 0x4000], 0x4000);
+							memcpy(&MMU::memory[0x4000], &MMU::rom[current_bank * 0x4000], 0x4000);
+						}
+						return;
 					}
 
-					// Banking Mode Select register
-					else if (addr >= 0x6000 && addr <= 0x7FFF)
-						mbc1.banking_mode = value & 1;
+					// Banking Mode Register
+					else if (addr >= 0x6000 && addr < 0x8000)
+					{
+						mbc1.adv_bank_switch = value & 1;
 
-					// Block RAM writing if disabled
-					else if (!(addr >= 0xA000 && addr <= 0xBFFF && !mbc1.ram_enable))
-						memory[addr] = value;
+						if (!mbc1.adv_bank_switch && (mbc1.rom_bank_upper != 0 || mbc1.ram_bank != 0))
+						{
+							mbc1.ram_bank = 0;
+							mbc1.rom_bank_upper = 0;
+
+							memcpy(&MMU::memory[0x0000], &MMU::rom[0], 0x4000);
+							memcpy(&MMU::memory[0xA000], &MMU::ram[0], 0x2000);
+						}
+						return;
+					}
+
+					memory[addr] = value;
 					break;
+				}
 			}
 			break;
 	}

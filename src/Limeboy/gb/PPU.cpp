@@ -17,25 +17,6 @@ using namespace Limeboy;
 
 inline int Limeboy::DMG::PPU::get_bg_window_pixel(int16_t dot, int16_t scanline, uint8_t tilemap)
 {
-	/*
-	const uint8_t tmapX = dot / 8;
-	const uint8_t tmapY = scanline / 8;
-
-	const uint8_t tX = dot & 7;
-	const uint8_t tY = scanline & 7;
-
-	// Get tile number index from tilemap
-	const uint8_t tileNum = DMG::mmu.memory[(tilemap == 0 ? 0x9800 : 0x9C00) + tmapY*32 + tmapX];
-	const uint16_t tileAddr = (LCDC & 0b00010000) ? 0x8000 + (tileNum * 16)
-												  : 0x9000 + ((int8_t)tileNum * 16);
-
-	const uint8_t pixel_MSB = (DMG::mmu.memory[tileAddr + tY*2 + 1] >> (7-tX)) & 1;
-	const uint8_t pixel_LSB = (DMG::mmu.memory[tileAddr + tY*2] >> (7-tX)) & 1;
-	const uint8_t pixel = (pixel_MSB << 1) | pixel_LSB;
-
-	return (BGP >> (pixel*2)) & 3;
-	*/
-
 	if (dot < 0 || scanline < 0)
 		return -1;
 
@@ -159,48 +140,47 @@ inline void Limeboy::DMG::PPU::add_penalty(size_t num)
 
 inline void Limeboy::DMG::PPU::update_objs()
 {
-	bool selected[40];
-	memset(selected, 0, sizeof(selected));
 	objs.fill({0});
 
-	for (int o = 0; o < 10; o++)
+	for (int i = 0, o = 0; i < 40 && o < 10; i++)
 	{
-		for (int i = 0; i < 40 && !objs[o].visible; i++)
+		uint16_t id = i << 2;
+
+		// Check if OBJ is within scanline
+		const uint8_t h = (LCDC & 0b00000100) ? 16 : 8;
+		const uint8_t y = DMG::mmu.memory[0xFE00 + id];
+		const uint8_t x = DMG::mmu.memory[0xFE01 + id];
+		const uint8_t tile = DMG::mmu.memory[0xFE02 + id];
+		const uint8_t attr = DMG::mmu.memory[0xFE03 + id];
+
+		objs[o].y = y - 16;
+		objs[o].visible = false;
+
+		if (LY >= objs[o].y && LY < (objs[o].y + h))
 		{
-			if (selected[i]) continue;
+			objs[o].x = x - 8;
+			objs[o].tile_index = tile;
+			objs[o].visible = true;
 
-			// Check if OBJ is within scanline
-			const uint8_t y = DMG::mmu.memory[0xFE00 + i*4] - 16;
-			const uint8_t h = (LCDC & 0b00000100) ? 16 : 8;
-
-			if (LY >= y && LY < (y + h))
+			// Read remainder of OBJ attributes
+			objs[o].vram_bank = attr >> 3 & 1;
+			objs[o].obp = attr >> 4 & 1;
+			// objs[o].obp = attr & 0b111;
+			objs[o].flip_x = attr >> 5 & 1;
+			objs[o].flip_y = attr >> 6 & 1;
+			objs[o].priority = attr >> 7 & 1;
+			if (h == 16)
 			{
-				objs[o].x = DMG::mmu.memory[0xFE01 + i*4] - 8;
-				objs[o].y = y;
-				objs[o].visible = true;
-				selected[i] = true;
+				bool is_bottom_tile = LY >= objs[o].y + 8;
+				if (objs[o].flip_y)
+					is_bottom_tile = !is_bottom_tile;
 
-				// Read remainder of OBJ attributes
-				const uint8_t attr = DMG::mmu.memory[0xFE03 + i*4];
-				objs[o].vram_bank = attr >> 3 & 1;
-				objs[o].obp = attr >> 4 & 1;
-				objs[o].flip_x = attr >> 5 & 1;
-				objs[o].flip_y = attr >> 6 & 1;
-				objs[o].priority = attr >> 7 & 1;
-
-				// Get tile number and address using OAM tilemap
-				objs[o].tile_index = DMG::mmu.memory[0xFE02 + i*4];
-				if (h == 16)
-				{
-					bool is_bottom_tile = LY >= y + 8;
-					if (objs[o].flip_y) is_bottom_tile = !is_bottom_tile;
-
-					if (is_bottom_tile)
-						objs[o].tile_index |= 0x01;
-					else
-						objs[o].tile_index &= 0xFE;
-				}
+				if (is_bottom_tile)
+					objs[o].tile_index |= 0x01;
+				else
+					objs[o].tile_index &= 0xFE;
 			}
+			o++;
 		}
 	}
 
@@ -264,10 +244,10 @@ inline void Limeboy::DMG::PPU::draw(uint8_t x, uint8_t y)
 				if (objs[i].visible)
 				{
 					// Not needed if we're drawing line-by-line instead of pixel-by-pixel?
-					// if (objs[i].x == -8) {
-						// add_penalty(11);
-						// continue;
-					// }
+					if (objs[i].x == -8) {
+						add_penalty(11);
+						continue;
+					}
 
 					if (!(x >= objs[i].x && x < objs[i].x+8))
 						continue;
@@ -318,7 +298,7 @@ void Limeboy::DMG::PPU::step()
 			}
 
 			// Report STAT every 4 T-cycles
-			// if ((LX.current & 3) == 0)
+			if ((LX.current & 3) == 0)
 			{
 				if (LY == LYC)
 				{
