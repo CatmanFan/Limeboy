@@ -68,7 +68,7 @@ void Limeboy::DMG::MMU::write8(uint16_t addr, uint8_t value)
 {
 	switch (addr)
 	{
-		case 0xFF01:
+		case 0xFF01: // IO: SB (serial transfer data)
 			memory[addr] = value;
 			if (memory[0xFF02] == 0x81)
 			{
@@ -78,13 +78,32 @@ void Limeboy::DMG::MMU::write8(uint16_t addr, uint8_t value)
 			}
 			break;
 
+		case 0xFF04: // IO: DIV
+			memory[addr] = 0;
+			DMG::timer.div = 0;
+			break;
+
+		case 0xFF05: // IO: TIMA
+			if (DMG::timer.post_overflow_cycles == 0)
+				memory[addr] = value;
+			else
+			{
+				memory[addr] = value;
+				DMG::timer.post_overflow_cycles = 0;
+				printf("[Timer] TIMA reload cancelled\n");
+			}
+			break;
+
+		case 0xFF0F: // IO: IF
+			if ((memory[addr] & value) == value)
+				memory[addr] &= ~value;
+			else
+				memory[addr] |= value;
+			break;
+
 		case 0xFF40:
 			// printf("LCDC write %02X\n", value);
 			memory[addr] = value;
-			break;
-
-		case 0xFF04: // Timer DIV
-			memory[addr] = 0;
 			break;
 
 		case 0xFF46: // Bare emulation of OAM DMA
@@ -119,24 +138,17 @@ void Limeboy::DMG::MMU::write8(uint16_t addr, uint8_t value)
 				{
 					// RAM Enable Register
 					if (addr >= 0x0000 && addr < 0x2000)
-					{
 						mbc1.ram_enable = (value & 0xF) == 0xA;
-						return;
-					}
 
 					// ROM Bank Register
 					if (addr >= 0x2000 && addr < 0x4000)
 					{
-						mbc1.rom_bank_lower = value & 0x1F;
-						if (mbc1.rom_bank_lower == 0)
-							mbc1.rom_bank_lower = 1;
+						const uint8_t prev_bank = mbc1.rom_bank_lower | mbc1.rom_bank_upper;
+						mbc1.rom_bank_lower = std::max(value & 0x1F, 1);
+						const uint8_t new_bank = mbc1.rom_bank_lower | mbc1.rom_bank_upper;
 
-						uint8_t current_bank = mbc1.rom_bank_lower | mbc1.rom_bank_upper;
-						if (rom_banks < current_bank)
-							current_bank %= rom_banks;
-
-						memcpy(&MMU::memory[0x4000], &MMU::rom[current_bank * 0x4000], 0x4000);
-						return;
+						if (new_bank != prev_bank)
+							memcpy(&MMU::memory[0x4000], &MMU::rom[new_bank * 0x4000], 0x4000);
 					}
 
 					// RAM Bank or Upper ROM Bank Register
@@ -151,18 +163,19 @@ void Limeboy::DMG::MMU::write8(uint16_t addr, uint8_t value)
 							mbc1.ram_bank = value & 3;
 							memcpy(&MMU::memory[0xA000], &MMU::ram[mbc1.ram_bank * 0x2000], 0x2000);
 						}
+
 						else if (rom_banks >= 64 && mbc1.adv_bank_switch)
 						{
+							const uint8_t prev_bank = mbc1.rom_bank_lower | mbc1.rom_bank_upper;
+							const uint8_t prev_bank_upper = mbc1.rom_bank_upper;
 							mbc1.rom_bank_upper = (value & 3) << 5;
+							const uint8_t new_bank = mbc1.rom_bank_lower | mbc1.rom_bank_upper;
 
-							uint8_t current_bank = mbc1.rom_bank_lower | mbc1.rom_bank_upper;
-							if (rom_banks < current_bank)
-								current_bank %= rom_banks;
-
-							memcpy(&MMU::memory[0x0000], &MMU::rom[mbc1.rom_bank_upper * 0x4000], 0x4000);
-							memcpy(&MMU::memory[0x4000], &MMU::rom[current_bank * 0x4000], 0x4000);
+							if (mbc1.rom_bank_upper != prev_bank_upper)
+								memcpy(&MMU::memory[0x0000], &MMU::rom[mbc1.rom_bank_upper * 0x4000], 0x4000);
+							if (new_bank != prev_bank)
+								memcpy(&MMU::memory[0x4000], &MMU::rom[new_bank * 0x4000], 0x4000);
 						}
-						return;
 					}
 
 					// Banking Mode Register
@@ -170,18 +183,22 @@ void Limeboy::DMG::MMU::write8(uint16_t addr, uint8_t value)
 					{
 						mbc1.adv_bank_switch = value & 1;
 
-						if (!mbc1.adv_bank_switch && (mbc1.rom_bank_upper != 0 || mbc1.ram_bank != 0))
+						// Reset if disabled
+						/*if (!mbc1.adv_bank_switch && (mbc1.rom_bank_upper != 0 || mbc1.ram_bank != 0))
 						{
 							mbc1.ram_bank = 0;
 							mbc1.rom_bank_upper = 0;
 
 							memcpy(&MMU::memory[0x0000], &MMU::rom[0], 0x4000);
 							memcpy(&MMU::memory[0xA000], &MMU::ram[0], 0x2000);
-						}
-						return;
+						}*/
 					}
 
-					memory[addr] = value;
+					else if (addr >= 0xA000 && addr < 0xC000 && !mbc1.ram_enable)
+						return;
+
+					else
+						memory[addr] = value;
 					break;
 				}
 			}

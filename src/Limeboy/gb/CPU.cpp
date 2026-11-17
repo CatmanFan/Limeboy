@@ -1,10 +1,10 @@
 #include "Limeboy/GB.hpp"
 
 // Function macros
-// #define EXTRAOP					ops.push_back([this] {
-// #define EXTRAOP_END				} );
-#define EXTRAOP					{
-#define EXTRAOP_END				cycles += 4; }
+#define EXTRAOP					ops.push_back([this] {
+#define EXTRAOP_END				} );
+// #define EXTRAOP					{
+// #define EXTRAOP_END				cycles += 4; }
 
 // Hardware Registers
 #define REG_IF					DMG::mmu.memory[0xFF0F]
@@ -87,7 +87,7 @@ void Limeboy::DMG::CPU::step()
 
 	if (!(fHALT && (fIME || (REG_IF & REG_IE) == 0)) && !fHANG)
 	{
-		// if (ops.size() == 0)
+		if (ops.size() == 0)
 		{
 			// Reset temporary variables
 			tmp_8[0] = 0;
@@ -216,45 +216,64 @@ void Limeboy::DMG::CPU::step()
 
 				// RET
 				// ***************************************************************************************
-				#define RET		tmp_16[0] |= DMG::mmu.read8(SP++); \
-								EXTRAOP \
-									uint16_t v = DMG::mmu.read8(SP++); \
-									v <<= 8; \
-									tmp_16[0] |= v; \
-								EXTRAOP_END \
-								EXTRAOP \
-									PC = tmp_16[0]; \
-								EXTRAOP_END
+				#define RET_COND(cond)	EXTRAOP \
+											if (cond) { \
+												EXTRAOP \
+												tmp_16[0] |= DMG::mmu.read8(SP++); \
+												EXTRAOP_END \
+												EXTRAOP \
+													uint16_t v = DMG::mmu.read8(SP++); \
+													tmp_16[0] |= (v << 8); \
+												EXTRAOP_END \
+												EXTRAOP \
+													PC = tmp_16[0]; \
+												EXTRAOP_END \
+											} \
+										EXTRAOP_END
 
 				/// RET
 				case 0xC9:
-					RET;
+					tmp_16[0] |= DMG::mmu.read8(SP++);
+					EXTRAOP
+						uint16_t v = DMG::mmu.read8(SP++);
+						tmp_16[0] |= (v << 8);
+					EXTRAOP_END
+					EXTRAOP
+						PC = tmp_16[0];
+					EXTRAOP_END
 					break;
 
 				/// RETI
 				case 0xD9:
-					fIME = true;
-					RET;
+					tmp_16[0] |= DMG::mmu.read8(SP++);
+					EXTRAOP
+						uint16_t v = DMG::mmu.read8(SP++);
+						tmp_16[0] |= (v << 8);
+					EXTRAOP_END
+					EXTRAOP
+						PC = tmp_16[0];
+						fIME = true;
+					EXTRAOP_END
 					break;
 
 				/// RET NZ
 				case 0xC0:
-					if (!fZ) { RET }
+					RET_COND(!fZ)
 					break;
 
 				/// RET NC
 				case 0xD0:
-					if (!fC) { RET }
+					RET_COND(!fC)
 					break;
 
 				/// RET Z
 				case 0xC8:
-					if (fZ) { RET }
+					RET_COND(fZ)
 					break;
 
 				/// RET C
 				case 0xD8:
-					if (fC) { RET }
+					RET_COND(fC)
 					break;
 
 				#undef RET
@@ -1865,7 +1884,13 @@ void Limeboy::DMG::CPU::step()
 										EXTRAOP \
 											PC = tmp_16[0]; \
 										EXTRAOP_END
-				#define JR_COND(cond)	if (cond) { JR_OP } else { EXTRAOP PC++; EXTRAOP_END }
+				#define JR_COND(cond)	if (cond) { \
+											JR_OP \
+										} else { \
+											EXTRAOP \
+												PC++; \
+											EXTRAOP_END \
+										}
 
 				/// JR imm8
 				case 0x18:
@@ -2470,11 +2495,11 @@ void Limeboy::DMG::CPU::step()
 			}
 		}
 
-		/*else
+		else
 		{
 			ops.front()();
 			ops.pop_front();
 			cycles += 4;
-		}*/
+		}
 	}
 }

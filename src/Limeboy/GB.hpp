@@ -5,8 +5,8 @@
 #include <cstdlib>
 #include <cstdint>
 #include <cassert>
-// #include <deque>
-// #include <functional>
+#include <deque>
+#include <functional>
 #include <cmath>
 #include <algorithm>
 #include <array>
@@ -18,7 +18,7 @@ namespace Limeboy
 	{
 		static inline struct CPU
 		{
-			// std::deque<std::function<void()>> ops;
+			std::deque<std::function<void()>> ops;
 			uint8_t opcode;
 			uint8_t tmp_8[2];
 			uint16_t tmp_16[2];
@@ -79,6 +79,83 @@ namespace Limeboy
 			}
 			CPU() { reset(); }
 		} cpu;
+
+		static inline struct Timer
+		{
+			static inline uint16_t div;
+			static inline uint8_t div_cycles;
+			static inline int post_overflow_cycles;
+			static inline bool prev_edge;
+
+			#define TIMA DMG::mmu.memory[0xFF05]
+			#define TMA DMG::mmu.memory[0xFF06]
+			#define TAC DMG::mmu.memory[0xFF07]
+
+			static inline void step()
+			{
+				// DIV is incremented every 256 T-cycles, unless CPU is in STOP mode
+				if (!DMG::cpu.fSTOP)
+				{
+					if (div_cycles == 0xFF)
+					{
+						div_cycles = 0;
+						div++;
+						DMG::mmu.memory[0xFF04] = div & 0xFF;
+					}
+					else
+						div_cycles++;
+				}
+
+				if (post_overflow_cycles > 0)
+				{
+					post_overflow_cycles--;
+					if (post_overflow_cycles == 0)
+					{
+						// Set to TMA value and poll Timer interrupt
+						TIMA = TMA;
+						DMG::cpu.request_int(0b00100);
+					}
+				}
+				else
+				{
+					bool use_TIMA = TAC & 0x04;
+					uint8_t rate = TAC & 0b11;
+					uint8_t DIV_bit = rate == 1 ? (div & 0x0008)
+									: rate == 2 ? (div & 0x0020)
+									: rate == 3 ? (div & 0x0080)
+									: (div & 0x0200);
+
+					bool current_edge = DIV_bit != 0 && use_TIMA;
+					if (prev_edge && !current_edge)
+					{
+						// Increment !
+						if (TIMA == 0xFF) {
+							TIMA = 0;
+							post_overflow_cycles = 4;
+						}
+						else
+							TIMA++;
+					}
+					prev_edge = current_edge;
+				}
+			}
+
+			void reset()
+			{
+				div = 0;
+				div_cycles = 0;
+				prev_edge = false;
+			}
+
+			Timer()
+			{
+				reset();
+			}
+
+			#undef TAC
+			#undef TMA
+			#undef TIMA
+		} timer;
 
 		static inline struct PPU
 		{
@@ -188,8 +265,6 @@ namespace Limeboy
 			}
 		} ppu;
 
-		uint32_t *get_video() { return ppu.lcd; }
-
 		static inline struct MMU
 		{
 			static inline uint8_t memory[0x10000];
@@ -230,8 +305,8 @@ namespace Limeboy
 			} mbc1;
 
 			static inline uint8_t bootrom[0x100];
-			static inline bool bootrom_active = false;
-			static inline bool bootrom_loaded = false;
+			static inline bool bootrom_active;
+			static inline bool bootrom_loaded;
 
 			uint8_t read8(uint16_t addr);
 			void write8(uint16_t addr, uint8_t value);
@@ -259,6 +334,8 @@ namespace Limeboy
 			{
 				memset(memory, 0, sizeof(memory));
 				memset(bootrom, 0, sizeof(bootrom));
+
+				bootrom_active = bootrom_loaded = false;
 			}
 
 			~MMU()
@@ -270,19 +347,17 @@ namespace Limeboy
 		DMG() {}
 		~DMG() {}
 
-		static inline uint16_t timer_cycles = 0;
-		static inline uint8_t timer_div_cycles = 0;
 		static inline bool must_log = false;
+		uint32_t *get_video() { return ppu.lcd; }
 
 		/// Simulates the reset routine of the CPU and clears other relevant parts.
 		void reset()
 		{
 			cpu.reset();
 			mmu.reset();
-			timer_cycles = 0;
-			timer_div_cycles = 0;
+			timer.reset();
 
-			if (!mmu.bootrom_active)
+			if (!mmu.bootrom_loaded)
 			{
 				// Simulate hand-off to cartridge ROM
 				// assume DMG (not DMG0) boot ROM
@@ -369,53 +444,6 @@ namespace Limeboy
 			}
 		}
 
-		static void update_timer()
-		{
-			#define DIV mmu.memory[0xFF04]
-			#define TIMA mmu.memory[0xFF05]
-			#define TMA mmu.memory[0xFF06]
-			#define TAC mmu.memory[0xFF07]
-
-			// DIV is incremented every 256 T-cycles
-			if (timer_div_cycles == 0xFF)
-			{
-				timer_div_cycles = 0;
-				if (!cpu.fSTOP) DIV++;
-			}
-			else
-				timer_div_cycles++;
-
-			if (timer_cycles == 0)
-			{
-				switch (TAC & 0b11)
-				{
-					case 0: timer_cycles = 1024; break;
-					case 1: timer_cycles = 16; break;
-					case 2: timer_cycles = 64; break;
-					case 3: timer_cycles = 256; break;
-				}
-
-				if (TAC & 0b100)
-				{
-					if (TIMA == 0xFF)
-					{
-						// Set to TMA value and poll Timer interrupt
-						TIMA = TMA;
-						cpu.request_int(0b00100);
-					}
-					else
-						TIMA++;
-				}
-			}
-			else
-				timer_cycles--;
-
-			#undef TAC
-			#undef TMA
-			#undef TIMA
-			#undef DIV
-		}
-
 		static inline bool b_up = false;
 		static inline bool b_down = false;
 		static inline bool b_left = false;
@@ -427,12 +455,12 @@ namespace Limeboy
 
 		void step()
 		{
+			timer.step();
 			cpu.step();
 			ppu.step();
-			update_timer();
 
 			// Unload boot ROM if needed to allow space for interrupt vectors
-			if (mmu.bootrom_active && cpu.PC > 0x100)
+			if (mmu.bootrom_active && cpu.PC >= 0x100)
 				mmu.bootrom_active = false;
 		}
 
@@ -454,7 +482,6 @@ namespace Limeboy
 					bootrom_fs.close();
 
 					memcpy(mmu.memory, mmu.bootrom, sizeof(mmu.bootrom));
-					mmu.bootrom_active = true;
 					mmu.bootrom_loaded = true;
 				}
 			}

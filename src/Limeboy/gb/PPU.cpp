@@ -114,14 +114,13 @@ inline uint8_t Limeboy::DMG::PPU::get_obj_pixel(int16_t dot, int16_t scanline, u
 
 inline void Limeboy::DMG::PPU::set_stat_line()
 {
-	bool old_stat_line = stat_line;
+	const bool old_stat_line = stat_line;
+	stat_line = ((STAT & 3) == 0 && (STAT & 0x08))
+			 || ((STAT & 3) == 1 && (STAT & 0x10))
+			 || ((STAT & 3) == 2 && (STAT & 0x20))
+			 || (LYC == LY && (STAT & 0x40));
 
-	stat_line = LYC == LY && (STAT & 0x40);
-	stat_line = stat_line || ((STAT & 0b11) == 0 && (STAT & 0x08));
-	stat_line = stat_line || ((STAT & 0b11) == 1 && (STAT & 0x10));
-	stat_line = stat_line || ((STAT & 0b11) == 2 && (STAT & 0x20));
-
-	if (stat_line && !old_stat_line)
+	if (old_stat_line == false && stat_line == true)
 		DMG::cpu.request_int(2);
 }
 
@@ -220,9 +219,9 @@ inline void Limeboy::DMG::PPU::draw(uint8_t x, uint8_t y)
 		// Draw Window layer
 		if ((LCDC & 0b00100001) == 0b00100001 && y >= WY) /// CGB Mode ignores bit 0
 		{
-			int window_x = x - WX+7;
-			int window_y = window_status.line;
-			int window_pixel = get_bg_window_pixel(window_x, window_y, LCDC & 0b01000000);
+			const int window_x = x - WX+7;
+			const int window_y = window_status.line;
+			const int window_pixel = get_bg_window_pixel(window_x, window_y, LCDC & 0b01000000);
 
 			if (window_pixel >= 0)
 			{
@@ -236,7 +235,8 @@ inline void Limeboy::DMG::PPU::draw(uint8_t x, uint8_t y)
 		if (LCDC & 0b00000010)
 		{
 			// Read OBJ attributes from OAM
-			for (int i = 0; i < 10; i++)
+			bool obj_drawn = false;
+			for (int i = 0; i < 10 && !obj_drawn; i++)
 			{
 				if (objs[i].priority && bg_window_drawn)
 					continue;
@@ -244,19 +244,19 @@ inline void Limeboy::DMG::PPU::draw(uint8_t x, uint8_t y)
 				if (objs[i].visible)
 				{
 					// Not needed if we're drawing line-by-line instead of pixel-by-pixel?
-					if (objs[i].x == -8) {
+					if (objs[i].x == -8)
 						add_penalty(11);
-						continue;
-					}
 
 					if (!(x >= objs[i].x && x < objs[i].x+8))
 						continue;
 
 					if (x == objs[i].x)
 					{
-						// int dots = (window_x >= 0 && window_y >= 0 ? (window_x & 7) : (bg_x & 7));
-						// add_penalty(dots <= 0 ? 6 : dots+6);
-						add_penalty(6);
+						const int window_x = x - WX+7;
+						const int window_y = window_status.line;
+						const int bg_x = (SCX+x) & 0xFF;
+						int dots = (window_x >= 0 && window_y >= 0 ? (window_x & 7) : (bg_x & 7));
+						add_penalty(dots <= 0 ? 6 : dots+6);
 					}
 
 					const uint8_t obj_pixel = get_obj_pixel(x, y, i);
@@ -266,8 +266,8 @@ inline void Limeboy::DMG::PPU::draw(uint8_t x, uint8_t y)
 							lcd[pos] = palette.obj1[obj_pixel-1];
 						else
 							lcd[pos] = palette.obj0[obj_pixel-1];
+						obj_drawn = true;
 					}
-					return;
 				}
 			}
 		}
@@ -292,10 +292,12 @@ void Limeboy::DMG::PPU::step()
 			}
 			else if (LX.current == 240)
 			{
-				for (uint8_t x = 0; x < 160; x++)
-					draw(x, LY);
+				// for (uint8_t x = 0; x < 160; x++)
+					// draw(x, LY);
 				set_mode(0); /// HBlank
 			}
+			if (LX.current >= 80 && LX.current < 240)
+				draw(LX.current - 80, LY);
 
 			// Report STAT every 4 T-cycles
 			if ((LX.current & 3) == 0)
