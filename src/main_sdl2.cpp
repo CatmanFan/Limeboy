@@ -296,6 +296,7 @@ int main(int argc, char** argv)
 				const auto time = std::chrono::steady_clock::now();
 
 				gba.run_frame();
+				if (gba.breakpoint) active = false;
 
 				#ifdef USE_IMGUI
 				SDL_UpdateTexture(framebuffer, NULL, gba.get_video(), 240*sizeof(uint32_t));
@@ -403,14 +404,15 @@ int main(int argc, char** argv)
 
 						gba.must_log = false;
 						gba.run_frame();
-						gba.must_log = active;
+						if (gba.breakpoint) active = false;
+						gba.must_log = !active;
 						SDL_UpdateTexture(framebuffer, NULL, gba.get_video(), 240*sizeof(uint32_t));
 
 					#else // DMG/CGB_MODE
 
 						gameboy.must_log = false;
 						gameboy.run_frame();
-						gameboy.must_log = active;
+						gameboy.must_log = !active;
 						SDL_UpdateTexture(framebuffer, NULL, gameboy.get_video(), 160*sizeof(uint32_t));
 
 					#endif
@@ -424,19 +426,6 @@ int main(int argc, char** argv)
 						gameboy.reset();
 					#endif
 				}
-					#ifdef AGB_MODE
-					if (ImGui::Button("Skip"))
-					{
-						gba.must_log = false;
-						while (gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R1) == 0
-						    || gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R1) < 0x02040000)
-						{
-							gba.step();
-						}
-						gba.must_log = active;
-						SDL_UpdateTexture(framebuffer, NULL, gba.get_video(), 240*sizeof(uint32_t));
-					}
-					#endif
 			ImGui::End();
 
 			ImGui::SetNextWindowPos(ImVec2(400,12), ImGuiCond_FirstUseEver);

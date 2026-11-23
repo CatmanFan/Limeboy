@@ -150,6 +150,9 @@ void Limeboy::AGB::ARM7TDMI::thumb_swi(struct Pipeline &instr)
 
 	cycles += S_CYCLE(2) + N_CYCLE(1);
 	pipeline_needs_flush = true;
+
+	AGB::breakpoint = true;
+	printf("Hit SWI breakpoint\n");
 }
 
 void Limeboy::AGB::ARM7TDMI::thumb_ldr_relpc(struct Pipeline &instr)
@@ -517,7 +520,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(struct Pipeline &instr)
 			break;
 
 		case 0b0001: // EOR
-			CPU_LOG(AGB::must_log, instr.addr, "%s R%d,R%d", "EOR", Rd, Rs);
+			CPU_LOG(AGB::must_log, instr.addr, "EOR R%d,R%d", Rd, Rs);
 
 			result = R[Rd] ^ R[Rs];
 

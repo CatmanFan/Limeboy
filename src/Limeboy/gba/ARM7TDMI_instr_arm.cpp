@@ -222,6 +222,9 @@ void Limeboy::AGB::ARM7TDMI::arm_swi(struct Pipeline &instr)
 
 	cycles += S_CYCLE(2) + N_CYCLE(1);
 	pipeline_needs_flush = true;
+
+	AGB::breakpoint = true;
+	printf("Hit SWI breakpoint\n");
 }
 
 void Limeboy::AGB::ARM7TDMI::arm_ldr_str(struct Pipeline &instr)
@@ -317,10 +320,10 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 	{
 		operand2 = instr.word & 0xFF;
 		uint8_t amount = instr.word >> 8 & 0xF;
-		for (uint8_t i = 0; i < amount*2; i++)
+		for (uint8_t i = 0; i < amount; i++)
 		{
-			carry_out = operand2 & 1;
-			operand2 = ((operand2 & 0xFFFFFFFE) >> 1) | ((operand2 & 1) << 31);
+			carry_out = operand2 & 0b10;
+			operand2 = (operand2 >> 2) | ((operand2 & 0b11) << 30);
 		}
 		sprintf(operand_log, "#%u", (unsigned int)operand2);
 	}
@@ -572,7 +575,8 @@ void Limeboy::AGB::ARM7TDMI::arm_msr(struct Pipeline &instr)
 	{
 		value = instr.word & 0xFF;
 		uint8_t amount = instr.word >> 8 & 0xF;
-		for (uint8_t i = 0; i < amount; i++) value = ((value & 0b11111111111111111111111111111100) >> 2) | ((value & 0b11) << 30);
+		for (uint8_t i = 0; i < amount; i++)
+			value = (value >> 2) | ((value & 0b11) << 30);
 		CPU_LOG(AGB::must_log, instr.addr, "MSR%s %s_%s%s%s%s,#%u", ARM_COND_NAME, R_bit ? "SPSR" : "CPSR", c ? "c" : "", x ? "x" : "", s ? "s" : "", f ? "f" : "", value);
 	}
 	else

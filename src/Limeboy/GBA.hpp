@@ -228,83 +228,97 @@ namespace Limeboy
 				pipelines[2] = { 0 };
 			}
 
-			void enter_exception(uint8_t vector)
+			inline void enter_exception(uint8_t vector)
 			{
+				uint32_t mode = 0;
+				uint32_t pc_vector = 0;
+
 				switch (vector)
 				{
 					// Reset
 					default:
 					case 0x00:
+						mode = fF | SupervisorMode;
 						R14_svc = R[15];
 						SPSR_svc = CPSR;
-						CPSR &= ~(fT | SystemMode);
-						CPSR |= fI | fF | SupervisorMode;
-						R[15] = 0x0000'0000;
+
+						pc_vector = 0x0000;
 						break;
 
 					// Undefined Instr.
 					case 0x04:
+						mode = UndefinedMode;
 						R14_und = R[15];
 						SPSR_und = CPSR;
-						CPSR &= ~(fT | SystemMode);
-						CPSR |= fI | UndefinedMode;
-						R[15] = 0x0000'0004;
+
+						pc_vector = 0x0004;
 						break;
 
 					// SWI
 					case 0x08:
-						R14_svc = R[15] - ((CPSR & fT) ? 2 : 4); // hotfix
+						mode = SupervisorMode;
+						R14_svc = R[15] - ((CPSR & fT) ? 2 : 4);
 						SPSR_svc = CPSR;
-						CPSR &= ~(fT | SystemMode);
-						CPSR |= fI | SupervisorMode;
-						R[15] = 0x0000'0008;
+
+						pc_vector = 0x0008;
 						break;
 
 					// Prefetch Abort
 					case 0x0C:
+						mode = AbortMode;
 						R14_abt = R[15];
 						SPSR_abt = CPSR;
-						CPSR &= ~(fT | SystemMode);
-						CPSR |= fI | AbortMode;
-						R[15] = 0x0000'000C;
+
+						pc_vector = 0x000C;
 						break;
 
 					// Data Abort
 					case 0x10:
+						mode = AbortMode;
 						R14_abt = R[15];
 						SPSR_abt = CPSR;
-						CPSR &= ~(fT | SystemMode);
-						CPSR |= fI | AbortMode;
-						R[15] = 0x0000'0010;
+
+						pc_vector = 0x0010;
 						break;
 
 					// 26-bit Exceeded
 					case 0x14:
+						mode = SupervisorMode;
 						R14_svc = R[15];
 						SPSR_svc = CPSR;
-						CPSR &= ~(fT | SystemMode);
-						CPSR |= fI | SupervisorMode;
-						R[15] = 0x0000'0014;
+
+						pc_vector = 0x0014;
 						break;
 
 					// IRQ
 					case 0x18:
-						R14_irq = R[15] + 4; // hotfix
+						mode = IRQMode;
+						R13_irq = register_read(R13);
+						R14_irq = R[15] + 4;
 						SPSR_irq = CPSR;
-						CPSR &= ~(fT | SystemMode);
-						CPSR |= fI | IRQMode;
-						R[15] = 0x0000'0018;
+
+						pc_vector = 0x0018;
 						break;
 
 					// FIQ
 					case 0x1C:
+						mode = fF | FIQMode;
+						R8_fiq = register_read(R8);
+						R9_fiq = register_read(R9);
+						R10_fiq = register_read(R10);
+						R11_fiq = register_read(R11);
+						R12_fiq = register_read(R12);
+						R13_fiq = register_read(R13);
 						R14_fiq = R[15];
 						SPSR_fiq = CPSR;
-						CPSR &= ~(fT | SystemMode);
-						CPSR |= fI | fF | FIQMode;
-						R[15] = 0x0000'001C;
+
+						pc_vector = 0x001C;
 						break;
 				}
+
+				CPSR &= ~(fT | SystemMode);
+				CPSR |= (fI | mode);
+				R[15] = pc_vector;
 			}
 
 			void step()
@@ -373,643 +387,18 @@ namespace Limeboy
 				memset(SRAM, 0, sizeof(SRAM));
 			}
 
-			static void dma_call(int num)
-			{
-				if (DMA[num].enabled)
-				{
-					/*printf("[DMA%d] Transferring %d %s from %08X to %08X\n", num,
-							DMA[num].chunk_size,
-							DMA[num].chunk_32bit ? "words" : "halfwords",
-							DMA[num].source_addr,
-							DMA[num].dest_addr);
-					printf("       Repeat: %d, IRQ: %d, Timing: %d, DestCtrl: %d, SrcCtrl: %d\n",
-							DMA[num].repeat,
-							DMA[num].use_irq,
-							DMA[num].timing_mode,
-							DMA[num].dest_adj,
-							DMA[num].source_adj);*/
+			static void dma_call(int num);
+			static void dma_update(int num);
+			static void request_interrupt(uint16_t flag);
 
-					for (int i = 0; i < DMA[num].chunk_size; i++)
-					{
-						uint32_t dest_addr = DMA[num].dest_addr;
-						uint32_t source_addr = DMA[num].source_addr;
+			static uint8_t read8(uint32_t addr, bool update_reg = true);
+			static uint16_t read16(uint32_t addr, bool update_reg = true);
+			static uint32_t read32(uint32_t addr, bool update_reg = true);
 
-						if (DMA[num].chunk_32bit)
-							write32(dest_addr, read32(source_addr, false), false);
-						else
-							write16(dest_addr, read16(source_addr, false), false);
-
-						switch (DMA[num].dest_adj)
-						{
-							default:
-							case 0:
-								dest_addr += DMA[num].chunk_32bit ? 4 : 2;
-								break;
-							case 1:
-								dest_addr -= DMA[num].chunk_32bit ? 4 : 2;
-								break;
-							case 2:
-								// Do nothing
-								break;
-							case 3: // Reset at repeat
-								dest_addr += DMA[num].chunk_32bit ? 4 : 2;
-								break;
-						}
-
-						switch (DMA[num].source_adj)
-						{
-							default:
-							case 0:
-								source_addr += DMA[num].chunk_32bit ? 4 : 2;
-								break;
-							case 1:
-								source_addr -= DMA[num].chunk_32bit ? 4 : 2;
-								break;
-							case 2:
-							case 3:
-								// Do nothing
-								break;
-						}
-					}
-
-					if (DMA[num].use_irq)
-						AGB::bus.request_interrupt(num == 3 ? 0x0800 : num == 2 ? 0x0400 : num == 1 ? 0x0200 : 0x0100);
-
-					// Automatically disable if repeat is not set, else hold until condition is next true.
-					if (!DMA[num].repeat)
-					{
-						DMA[num].enabled = false;
-
-						int offset = num * 12;
-						uint16_t control = 0;
-						control |= (DMA[num].dest_adj & 3) << 5;
-						control |= (DMA[num].source_adj & 3) << 7;
-						control |= DMA[num].repeat << 9;
-						control |= DMA[num].chunk_32bit << 10;
-						control |= DMA[num].game_pak << 11;
-						control |= (DMA[num].timing_mode & 3) << 12;
-						control |= DMA[num].use_irq << 14;
-						control |= DMA[num].enabled << 15;
-						write16(0x040000BA + offset, control, false);
-					}
-				}
-			}
-
-			static void dma_update(int num)
-			{
-				int offset = num * 12;
-				uint16_t control = read16(0x040000BA + offset, false);
-				DMA[num] =
-				{
-					.source_addr  = read32(0x040000B0 + offset, false),
-					.source_adj = control >> 5 & 3,
-					.dest_addr    = read32(0x040000B4 + offset, false),
-					.dest_adj = control >> 7 & 3,
-
-					.enabled = (control & 0x8000) != 0,
-					.repeat = (control & 0x0200) != 0,
-					.use_irq = (control & 0x4000) != 0,
-					.timing_mode = control >> 12 & 3,
-
-					.chunk_size   = read16(0x040000B8 + offset, false),
-					.chunk_32bit = (control & 0x0400) != 0,
-
-					.game_pak = (control & 0x0800) != 0
-				};
-
-				if (DMA[num].chunk_size == 0)
-					DMA[num].chunk_size = num == 3 ? 0x10000 : 0x4000;
-
-				if (DMA[num].timing_mode == 0)
-					dma_call(num);
-			}
-
-			static uint8_t read8(uint32_t addr, bool update_reg = true)
-			{
-				switch (addr & 0xFF000000)
-				{
-					case 0x00000000:
-						addr &= 0x3FFF;
-						return BIOS[addr];
-					case 0x02000000:
-						addr &= 0x3FFFF;
-						return EWRAM[addr];
-					case 0x03000000:
-						addr &= 0x7FFF;
-						return IWRAM[addr];
-					case 0x04000000:
-						addr &= 0x3FF;
-						return IO[addr];
-					case 0x05000000:
-						addr &= 0x3FF;
-						return PalRAM[addr];
-					case 0x06000000:
-						addr &= 0x1FFFF;
-						if (addr >= 0x18000)
-							addr &= 0x7FFF;
-						return VRAM[addr];
-					case 0x07000000:
-						addr &= 0x3FF;
-						return OAM[addr];
-					case 0x08000000:
-					case 0x09000000:
-					case 0x0A000000:
-					case 0x0B000000:
-					case 0x0C000000:
-					case 0x0D000000:
-						addr &= 0x1FFFFFF;
-						return FlashROM[addr];
-					default:
-						// 32KB is mirrored twice, then 64KB onwards.
-						if (addr >= 0x0E000000 && addr <= 0x0FFFFFFF)
-						{
-							addr &= (addr < 0x0E010000) ? 0x7FFF : 0xFFFF;
-							return SRAM[addr];
-						}
-						return 0;
-				}
-			}
-			static uint16_t read16(uint32_t addr, bool update_reg = true)
-			{
-				switch (addr & 0xFF000000)
-				{
-					case 0x00000000:
-						addr &= 0x3FFF;
-						return BIOS[addr] | (BIOS[addr+1] << 8);
-					case 0x02000000:
-						addr &= 0x3FFFF;
-						return EWRAM[addr] | (EWRAM[addr+1] << 8);
-					case 0x03000000:
-						addr &= 0x7FFF;
-						return IWRAM[addr] | (IWRAM[addr+1] << 8);
-					case 0x04000000:
-						addr &= 0x3FF;
-						return IO[addr] | (IO[addr+1] << 8);
-					case 0x05000000:
-						addr &= 0x3FF;
-						return PalRAM[addr] | (PalRAM[addr+1] << 8);
-					case 0x06000000:
-						addr &= 0x1FFFF;
-						if (addr >= 0x18000)
-							addr &= 0x7FFF;
-						return VRAM[addr] | (VRAM[addr+1] << 8);
-					case 0x07000000:
-						addr &= 0x3FF;
-						return OAM[addr] | (OAM[addr+1] << 8);
-					case 0x08000000:
-					case 0x09000000:
-					case 0x0A000000:
-					case 0x0B000000:
-					case 0x0C000000:
-					case 0x0D000000:
-						addr &= 0x1FFFFFF;
-						return FlashROM[addr] | (FlashROM[addr+1] << 8);
-					default:
-						return 0;
-				}
-			}
-			static uint32_t read32(uint32_t addr, bool update_reg = true)
-			{
-				switch (addr & 0xFF000000)
-				{
-					case 0x00000000:
-						addr &= 0x3FFF;
-						return BIOS[addr] | (BIOS[addr+1] << 8) | (BIOS[addr+2] << 16) | (BIOS[addr+3] << 24);
-					case 0x02000000:
-						addr &= 0x3FFFF;
-						return EWRAM[addr] | (EWRAM[addr+1] << 8) | (EWRAM[addr+2] << 16) | (EWRAM[addr+3] << 24);
-					case 0x03000000:
-						addr &= 0x7FFF;
-						return IWRAM[addr] | (IWRAM[addr+1] << 8) | (IWRAM[addr+2] << 16) | (IWRAM[addr+3] << 24);
-					case 0x04000000:
-						addr &= 0x3FF;
-						return IO[addr] | (IO[addr+1] << 8) | (IO[addr+2] << 16) | (IO[addr+3] << 24);
-					case 0x05000000:
-						addr &= 0x3FF;
-						return PalRAM[addr] | (PalRAM[addr+1] << 8) | (PalRAM[addr+2] << 16) | (PalRAM[addr+3] << 24);
-					case 0x06000000:
-						addr &= 0x1FFFF;
-						if (addr >= 0x18000)
-							addr &= 0x7FFF;
-						return VRAM[addr] | (VRAM[addr+1] << 8) | (VRAM[addr+2] << 16) | (VRAM[addr+3] << 24);
-					case 0x07000000:
-						addr &= 0x3FF;
-						return OAM[addr] | (OAM[addr+1] << 8) | (OAM[addr+2] << 16) | (OAM[addr+3] << 24);
-					case 0x08000000:
-					case 0x09000000:
-					case 0x0A000000:
-					case 0x0B000000:
-					case 0x0C000000:
-					case 0x0D000000:
-						addr &= 0x1FFFFFF;
-						return FlashROM[addr] | (FlashROM[addr+1] << 8) | (FlashROM[addr+2] << 16) | (FlashROM[addr+3] << 24);
-					default:
-						return 0;
-				}
-			}
-
-			static void update_io(uint32_t addr, uint16_t value)
-			{
-				if (addr != 0x202)
-				{
-					if (addr == 0 && ((value & 3) != (IO[addr] & 3) || (value & 3) == 0))
-						printf("Mode%d set\n", value & 3);
-
-					IO[addr] = value & 0xFF;
-					IO[addr+1] = value >> 8;
-				}
-
-				switch (addr)
-				{
-					default:
-						break;
-
-					// DISPCNT
-					case 0x000:
-					{
-						AGB::ppu.BG[2].affine = (value & 3) >= 1;
-						AGB::ppu.BG[3].affine = (value & 3) == 2;
-						AGB::ppu.BG[0].visible = (value & 0x0100) != 0;
-						AGB::ppu.BG[1].visible = (value & 0x0200) != 0;
-						AGB::ppu.BG[2].visible = (value & 0x0400) != 0;
-						AGB::ppu.BG[3].visible = (value & 0x0800) != 0;
-						AGB::ppu.OBJ.visible = (value & 0x1000) != 0;
-						AGB::ppu.WIN[0].used = (value & 0x2000) != 0;
-						AGB::ppu.WIN[1].used = (value & 0x4000) != 0;
-						AGB::ppu.WINOBJ.used = (value & 0x8000) != 0;
-						break;
-					}
-
-					case 0x008:
-					case 0x00A:
-					case 0x00C:
-					case 0x00E:
-					{
-						uint8_t i = (addr - 0x008) >> 1;
-
-						AGB::ppu.BG[i].priority = value & 0b11;
-						AGB::ppu.BG[i].tile_block = value >> 2 & 0b11;
-						AGB::ppu.BG[i].mosaic = value >> 6 & 1;
-						AGB::ppu.BG[i].is_8bit = value >> 7 & 1;
-						AGB::ppu.BG[i].map_block = value >> 8 & 0x1F;
-						AGB::ppu.BG[i].wraparound = value >> 13 & 1;
-
-						switch (value >> 14 & 0b11)
-						{
-							default:
-							case 0b00:
-								AGB::ppu.BG[i].map_w = AGB::ppu.BG[i].map_h = 32;
-								break;
-
-							case 0b01:
-								AGB::ppu.BG[i].map_w = 64;
-								AGB::ppu.BG[i].map_h = 32;
-								break;
-
-							case 0b10:
-								AGB::ppu.BG[i].map_w = 32;
-								AGB::ppu.BG[i].map_h = 64;
-								break;
-
-							case 0b11:
-								AGB::ppu.BG[i].map_w = AGB::ppu.BG[i].map_h = 64;
-								break;
-						}
-						break;
-					}
-
-					case 0x010:
-					case 0x014:
-					case 0x018:
-					case 0x01C:
-					{
-						uint8_t i = (addr - 0x010) >> 2;
-						AGB::ppu.BG[i].offset_x = value;
-						break;
-					}
-
-					case 0x012:
-					case 0x016:
-					case 0x01A:
-					case 0x01E:
-					{
-						uint8_t i = (addr - 0x012) >> 2;
-						AGB::ppu.BG[i].offset_y = value;
-						break;
-					}
-
-					case 0x040:
-						AGB::ppu.WIN[0].x2 = value & 0xFF;
-						AGB::ppu.WIN[0].x1 = value >> 8;
-						if (AGB::ppu.WIN[0].x1 > AGB::ppu.WIN[0].x2 || AGB::ppu.WIN[0].x2 > 240)
-							AGB::ppu.WIN[0].x2 = 240;
-						break;
-					case 0x042:
-						AGB::ppu.WIN[1].x2 = value & 0xFF;
-						AGB::ppu.WIN[1].x1 = value >> 8;
-						if (AGB::ppu.WIN[1].x1 > AGB::ppu.WIN[1].x2 || AGB::ppu.WIN[1].x2 > 240)
-							AGB::ppu.WIN[1].x2 = 240;
-						break;
-					case 0x044:
-						AGB::ppu.WIN[0].y2 = value & 0xFF;
-						AGB::ppu.WIN[0].y1 = value >> 8;
-						break;
-					case 0x046:
-						AGB::ppu.WIN[1].y2 = value & 0xFF;
-						AGB::ppu.WIN[1].y1 = value >> 8;
-						break;
-					case 0x048:
-						AGB::ppu.WIN[0].show_bg[0] = (value & 0x0001) != 0;
-						AGB::ppu.WIN[0].show_bg[1] = (value & 0x0002) != 0;
-						AGB::ppu.WIN[0].show_bg[2] = (value & 0x0004) != 0;
-						AGB::ppu.WIN[0].show_bg[3] = (value & 0x0008) != 0;
-						AGB::ppu.WIN[0].show_obj = (value & 0x0010) != 0;
-						AGB::ppu.WIN[0].color_special_effect = (value & 0x0020) != 0;
-
-						AGB::ppu.WIN[1].show_bg[0] = (value & 0x0100) != 0;
-						AGB::ppu.WIN[1].show_bg[1] = (value & 0x0200) != 0;
-						AGB::ppu.WIN[1].show_bg[2] = (value & 0x0400) != 0;
-						AGB::ppu.WIN[1].show_bg[3] = (value & 0x0800) != 0;
-						AGB::ppu.WIN[1].show_obj = (value & 0x1000) != 0;
-						AGB::ppu.WIN[1].color_special_effect = (value & 0x2000) != 0;
-						break;
-					case 0x04A:
-						AGB::ppu.WINOUT.show_bg[0] = (value & 0x0001) != 0;
-						AGB::ppu.WINOUT.show_bg[1] = (value & 0x0002) != 0;
-						AGB::ppu.WINOUT.show_bg[2] = (value & 0x0004) != 0;
-						AGB::ppu.WINOUT.show_bg[3] = (value & 0x0008) != 0;
-						AGB::ppu.WINOUT.show_obj = (value & 0x0010) != 0;
-						AGB::ppu.WINOUT.color_special_effect = (value & 0x0020) != 0;
-
-						AGB::ppu.WINOBJ.show_bg[0] = (value & 0x0100) != 0;
-						AGB::ppu.WINOBJ.show_bg[1] = (value & 0x0200) != 0;
-						AGB::ppu.WINOBJ.show_bg[2] = (value & 0x0400) != 0;
-						AGB::ppu.WINOBJ.show_bg[3] = (value & 0x0800) != 0;
-						AGB::ppu.WINOBJ.show_obj = (value & 0x1000) != 0;
-						AGB::ppu.WINOBJ.color_special_effect = (value & 0x2000) != 0;
-						break;
-
-					// DMA is written from smallest (0xB0) to largest (0xB3), highest to lowest priority (DMA0->3).
-					// Word count+control are treated as a single 32-bit register
-					case 0x0BA:
-						dma_update(0);
-						break;
-					case 0x0C6:
-						dma_update(1);
-						break;
-					case 0x0D2:
-						dma_update(2);
-						break;
-					case 0x0DE:
-						dma_update(3);
-						break;
-
-					case 0x100:
-					case 0x104:
-					case 0x108:
-					case 0x10C:
-					{
-						// printf("Timer%d write 16\n", (addr - 0x100) / 4);
-						uint8_t i = (addr - 0x100) >> 2;
-						AGB::timers.reload[i] = value;
-						break;
-					}
-
-					case 0x102:
-					case 0x106:
-					case 0x10A:
-					case 0x10E:
-					{
-						// printf("Timer%d control write 16\n", (addr - 0x100) / 4);
-						uint8_t i = (addr - 0x102) >> 2;
-
-						AGB::timers.divisor[i] = (value & 3) == 3 ? 1024
-										  : (value & 3) == 2 ? 256
-										  : (value & 3) == 1 ? 64
-										  : 1;
-						AGB::timers.countup_timing[i] = (value & 0x04) != 0;
-						if (AGB::timers.active[i] != (value & 0x40))
-							AGB::timers.counter[i] = AGB::timers.reload[i];
-						AGB::timers.active[i] = (value & 0x40) != 0;
-						AGB::timers.irq[i] = (value & 0x80) != 0;
-						break;
-					}
-
-					case 0x202:
-					{
-						IO[addr] &= ~(value & 0xFF);
-						IO[addr+1] &= ~(value >> 8);
-						break;
-					}
-				}
-			}
-
-			static void write8(uint32_t addr, uint8_t value, bool update_reg = true)
-			{
-				switch (addr & 0xFF000000)
-				{
-					case 0x02000000:
-						addr &= 0x3FFFF;
-						EWRAM[addr] = value;
-						break;
-
-					case 0x03000000:
-						addr &= 0x7FFF;
-						IWRAM[addr] = value;
-						break;
-
-					case 0x04000000:
-						addr &= 0x3FF;
-						if (update_reg)
-						{
-							if (addr & 1)
-								update_io(addr & ~1, IO[addr & ~1] | (value << 8));
-							else
-								IO[addr] = value;
-						}
-						else
-						{
-							if (addr == 0x203) {
-								printf("write IF (8b)\n");
-								IO[addr] &= ~value;
-							}
-							else
-								IO[addr] = value;
-						}
-						break;
-
-					case 0x05000000:
-						// Copy write to upper 8-bits of halfword (STRB)
-						addr &= 0x3FF;
-						PalRAM[addr] = value;
-						PalRAM[addr+1] = value;
-						break;
-
-					case 0x06000000:
-						addr &= 0x1FFFF;
-						if (addr >= 0x18000)
-							addr &= 0x7FFF;
-
-						// Copy write to upper 8-bits of halfword (STRB to BG)
-						if (addr < ((IO[0] & 0b111) >= 3 ? 0x14000 : 0x10000))
-						{
-							VRAM[addr] = value;
-							VRAM[addr+1] = value;
-						}
-						break;
-
-					default:
-						// 32KB is mirrored twice, then 64KB onwards.
-						if (addr >= 0x0E000000 && addr <= 0x0FFFFFFF)
-						{
-							addr &= (addr < 0x0E010000) ? 0x7FFF : 0xFFFF;
-							SRAM[addr] = value;
-						}
-						break;
-				}
-			}
-			static void write16(uint32_t addr, uint16_t value, bool update_reg = true)
-			{
-				switch (addr & 0xFF000000)
-				{
-					case 0x02000000:
-						addr &= 0x3FFFF;
-						EWRAM[addr] = value & 0xFF;
-						EWRAM[addr+1] = value >> 8;
-						break;
-
-					case 0x03000000:
-						addr &= 0x7FFF;
-						IWRAM[addr] = value & 0xFF;
-						IWRAM[addr+1] = value >> 8;
-						break;
-
-					case 0x04000000:
-						addr &= 0x3FF;
-						if (update_reg)
-							update_io(addr, value);
-						else
-						{
-							if (addr == 0x202) {
-								IO[addr] &= ~(value & 0xFF);
-								IO[addr+1] &= ~(value >> 8);
-							}
-							else {
-								IO[addr] = value & 0xFF;
-								IO[addr+1] = value >> 8;
-							}
-						}
-						break;
-
-					case 0x05000000:
-						addr &= 0x3FF;
-						PalRAM[addr] = value & 0xFF;
-						PalRAM[addr+1] = value >> 8;
-						break;
-
-					case 0x06000000:
-						addr &= 0x1FFFF;
-						if (addr >= 0x18000)
-							addr &= 0x7FFF;
-						VRAM[addr] = value & 0xFF;
-						VRAM[addr+1] = value >> 8;
-						break;
-
-					case 0x07000000:
-						addr &= 0x3FF;
-						OAM[addr] = value & 0xFF;
-						OAM[addr+1] = value >> 8;
-						break;
-
-					default:
-						break;
-				}
-			}
-			static void write32(uint32_t addr, uint32_t value, bool update_reg = true)
-			{
-				switch (addr & 0xFF000000)
-				{
-					case 0x02000000:
-						addr &= 0x3FFFF;
-						EWRAM[addr] = value & 0xFF;
-						EWRAM[addr+1] = value >> 8 & 0xFF;
-						EWRAM[addr+2] = value >> 16 & 0xFF;
-						EWRAM[addr+3] = value >> 24 & 0xFF;
-						break;
-
-					case 0x03000000:
-						addr &= 0x7FFF;
-						IWRAM[addr] = value & 0xFF;
-						IWRAM[addr+1] = value >> 8 & 0xFF;
-						IWRAM[addr+2] = value >> 16 & 0xFF;
-						IWRAM[addr+3] = value >> 24 & 0xFF;
-						break;
-
-					case 0x04000000:
-						addr &= 0x3FF;
-						if (update_reg) {
-							update_io(addr, value & 0xFFFF);
-							update_io(addr+2, value >> 16);
-						}
-						else {
-							IO[addr] = value & 0xFF;
-							IO[addr+1] = value >> 8 & 0xFF;
-							IO[addr+2] = value >> 16 & 0xFF;
-							IO[addr+3] = value >> 24 & 0xFF;
-						}
-						break;
-
-					case 0x05000000:
-						addr &= 0x3FF;
-						PalRAM[addr] = value & 0xFF;
-						PalRAM[addr+1] = value >> 8 & 0xFF;
-						PalRAM[addr+2] = value >> 16 & 0xFF;
-						PalRAM[addr+3] = value >> 24 & 0xFF;
-						break;
-
-					case 0x06000000:
-						addr &= 0x1FFFF;
-						if (addr >= 0x18000)
-							addr &= 0x7FFF;
-						VRAM[addr] = value & 0xFF;
-						VRAM[addr+1] = value >> 8 & 0xFF;
-						VRAM[addr+2] = value >> 16 & 0xFF;
-						VRAM[addr+3] = value >> 24 & 0xFF;
-						break;
-
-					case 0x07000000:
-						addr &= 0x3FF;
-						OAM[addr] = value & 0xFF;
-						OAM[addr+1] = value >> 8 & 0xFF;
-						OAM[addr+2] = value >> 16 & 0xFF;
-						OAM[addr+3] = value >> 24 & 0xFF;
-						break;
-
-					default:
-						break;
-				}
-			}
-
-			static void request_interrupt(uint16_t flag)
-			{
-				uint16_t IE = read16(0x04000200, false);
-
-				if ((IO[0x208] & 1) // interrupts not disabled...
-				 && (IE & flag) // ...and corresponding flag is enabled...
-				 && !(cpu.CPSR & ARM7TDMI::fI)) // ...and CPSR no interrupt bit is unset
-				{
-					// then request interrupt
-					// printf("requested interrupt %02X\n", flag);
-
-					// This is done manually
-					uint16_t IF = IO[0x202] | (IO[0x203] << 8);
-					IF |= flag;
-					IO[0x202] = IF & 0xFF;
-					IO[0x203] = IF >> 8 & 0xFF;
-
-					cpu.enter_exception(0x18);
-				}
-			}
+			static void update_io(uint32_t addr, uint16_t value);
+			static void write8(uint32_t addr, uint8_t value, bool update_reg = true);
+			static void write16(uint32_t addr, uint16_t value, bool update_reg = true);
+			static void write32(uint32_t addr, uint32_t value, bool update_reg = true);
 		} bus;
 
 		static inline struct PPU
@@ -1027,11 +416,11 @@ namespace Limeboy
 				uint8_t map_w;
 				uint8_t map_h;
 				uint8_t tile_block;
-				bool is_8bit;
+				bool is_8bpp;
 				bool wraparound;
 				uint16_t offset_x;
 				uint16_t offset_y;
-				void draw_mode0(int screen_x, int screen_y);
+				void draw_mode0(uint8_t &lcd_r, uint8_t &lcd_g, uint8_t &lcd_b, int screen_x, int screen_y);
 			} BG[4];
 
 			static inline struct OBJ
@@ -1039,23 +428,28 @@ namespace Limeboy
 				bool visible;
 				struct ObjAttr
 				{
-					bool visible;
+					enum ObjMode
+					{
+						None = 0,
+						Affine = 1,
+						Invisible = 2,
+						AffineDouble = 3
+					} mode;
+					int x;
+					int y;
+					int w;
+					int h;
 
-					// Attribute 0
-					uint8_t y;
-					bool rotation_scale;
-					bool double_sized;
-					uint8_t mode;
+					uint8_t priority;
 					bool mosaic;
-					uint8_t shape;
 
-					// Attribute 1
-					uint16_t x;
 					bool h_flip;
 					bool v_flip;
-					uint8_t w;
-					uint8_t h;
-					uint16_t tile_num;
+					uint16_t tile_first_num;
+
+					bool is_8bpp;
+					uint8_t palette_bank;
+					void draw(uint8_t &lcd_r, uint8_t &lcd_g, uint8_t &lcd_b, int screen_x, int screen_y);
 				} attr[128];
 			} OBJ;
 
@@ -1063,10 +457,10 @@ namespace Limeboy
 			{
 				bool used;
 
-				uint8_t x1;
-				uint8_t x2;
-				uint8_t y1;
-				uint8_t y2;
+				int x1;
+				int x2;
+				int y1;
+				int y2;
 
 				bool show_bg[4];
 				bool show_obj;
@@ -1094,6 +488,182 @@ namespace Limeboy
 					lcd[i] = 0x000000FF;
 			}
 
+			inline void update_obj()
+			{
+				for (int i = 0; i < 128; i++)
+				{
+					int addr = i*8;
+
+					const uint16_t attr0 = AGB::bus.OAM[addr] | (AGB::bus.OAM[addr+1] << 8);
+					const uint16_t attr1 = AGB::bus.OAM[addr+2] | (AGB::bus.OAM[addr+3] << 8);
+					const uint16_t attr2 = AGB::bus.OAM[addr+4] | (AGB::bus.OAM[addr+5] << 8);
+					// const uint16_t attr3 = AGB::bus.OAM[addr+6] | (AGB::bus.OAM[addr+7] << 8);
+
+					OBJ.attr[i].y = attr0 & 0xFF;
+					OBJ.attr[i].mode = static_cast<OBJ::ObjAttr::ObjMode>((attr0 >> 8) & 3);
+					OBJ.attr[i].mosaic = (attr0 >> 12) & 1;
+					OBJ.attr[i].is_8bpp = (attr0 >> 13) & 1;
+
+					OBJ.attr[i].x = attr1 & 0x1FF;
+					OBJ.attr[i].h_flip = (attr1 >> 12) & 1;
+					OBJ.attr[i].v_flip = (attr1 >> 13) & 1;
+
+					uint8_t shape = (attr0 >> 14) & 3;
+					uint8_t size = (attr1 >> 14) & 3;
+					if (shape == 2)
+					{
+						if (size == 3) {
+							OBJ.attr[i].w = 32; OBJ.attr[i].h = 64;
+						} else if (size == 2) {
+							OBJ.attr[i].w = 16; OBJ.attr[i].h = 32;
+						} else if (size == 1) {
+							OBJ.attr[i].w = 8; OBJ.attr[i].h = 32;
+						} else {
+							OBJ.attr[i].w = 8; OBJ.attr[i].h = 16;
+						}
+					}
+					else if (shape == 1)
+					{
+						if (size == 3) {
+							OBJ.attr[i].w = 64; OBJ.attr[i].h = 32;
+						} else if (size == 2) {
+							OBJ.attr[i].w = 32; OBJ.attr[i].h = 16;
+						} else if (size == 1) {
+							OBJ.attr[i].w = 32; OBJ.attr[i].h = 8;
+						} else {
+							OBJ.attr[i].w = 16; OBJ.attr[i].h = 8;
+						}
+					}
+					else
+					{
+						if (size == 3)
+							OBJ.attr[i].w = OBJ.attr[i].h = 64;
+						else if (size == 2)
+							OBJ.attr[i].w = OBJ.attr[i].h = 32;
+						else if (size == 1)
+							OBJ.attr[i].w = OBJ.attr[i].h = 16;
+						else
+							OBJ.attr[i].w = OBJ.attr[i].h = 8;
+					}
+
+					OBJ.attr[i].tile_first_num = attr2 & 0x3FF;
+					OBJ.attr[i].priority = (attr2 >> 10) & 3;
+					OBJ.attr[i].palette_bank = (attr2 >> 12) & 0xF;
+				}
+			}
+
+			inline void draw(int x, int scanline)
+			{
+				const int pos = (scanline * 240) + x;
+				uint8_t r = 0xFF, g = 0xFF, b = 0xFF;
+
+				// *****************
+				// BG
+				// *****************
+				const uint8_t DISPCNT = AGB::bus.IO[0x00];
+				const uint8_t mode = DISPCNT & 0b111;
+				switch (mode)
+				{
+					default:
+						break;
+
+					case 0:
+					case 1:
+					case 2:
+						{
+							// Draw color 0 of BG Palette 0 as backdrop
+							uint16_t color = AGB::bus.PalRAM[0] | (AGB::bus.PalRAM[1] << 8);
+							r = ((color & 0x1F) * 255) / 31;
+							g = ((color >> 5 & 0x1F) * 255) / 31;
+							b = ((color >> 10 & 0x1F) * 255) / 31;
+
+							// Sort by priority
+							for (int i = 0; i < 4; i++)
+							{
+								// Draw BG0-3 if matches priority and window conditions fit
+								for (int bg = 0; bg < 4; bg++)
+								{
+									bool draw = BG[bg].visible && BG[bg].priority == i;
+
+									/*if (WIN[0].used || WIN[1].used || WINOBJ.used)
+									{
+										bool is_winin = false;
+
+										// Check OBJ attributes
+										if (OBJ.visible && WINOBJ.used)
+										{
+											// TO-DO
+											is_winin = true;
+										}
+
+										else if (WIN[1].used && x >= WIN[1].x1 && x < WIN[1].x2
+														&& scanline >= WIN[1].y1 && scanline < WIN[1].y2)
+										{
+											draw = draw && WIN[1].show_bg[bg];
+											is_winin = true;
+										}
+
+										else if (WIN[0].used && x >= WIN[0].x1 && x < WIN[0].x2
+														&& scanline >= WIN[0].y1 && scanline < WIN[0].y2)
+										{
+											draw = draw && WIN[0].show_bg[bg];
+											is_winin = true;
+										}
+
+										if (!is_winin)
+											draw = draw && WINOUT.show_bg[bg];
+									}*/
+
+									if (draw)
+										BG[bg].draw_mode0(r, g, b, x, scanline);
+								}
+							}
+						}
+						break;
+
+					case 3:
+					case 4:
+					case 5:
+						BG[2].visible = AGB::bus.IO[0x01] & 0x04;
+						if (BG[2].visible)
+						{
+							uint16_t color = 0;
+							if ((DISPCNT & 0b111) >= 4) {
+								uint8_t palette_index = AGB::bus.VRAM[((DISPCNT & 0x10) ? 0xA000 : 0x000) + pos];
+								color = (AGB::bus.PalRAM[palette_index*2+1] << 8) | AGB::bus.PalRAM[palette_index*2];
+							} else {
+								color = (AGB::bus.VRAM[pos*2+1] << 8) | AGB::bus.VRAM[pos*2];
+							}
+
+							r = ((color & 0x1F) * 255) / 31;
+							g = ((color >> 5 & 0x1F) * 255) / 31;
+							b = ((color >> 10 & 0x1F) * 255) / 31;
+						}
+						break;
+				}
+
+				// *****************
+				// OBJ
+				// *****************
+				if (OBJ.visible)
+				{
+					for (int i = 0; i < 128; i++)
+					{
+						if (x >= OBJ.attr[i].x && x < (OBJ.attr[i].x + OBJ.attr[i].w)
+						 && scanline >= OBJ.attr[i].y && scanline < (OBJ.attr[i].y + OBJ.attr[i].h))
+						{
+							OBJ.attr[i].draw(r, g, b, x, scanline);
+						}
+					}
+				}
+
+				// Apply dark filter (3DS VC)
+				// r = (r << 7) / 181;
+				// g = (g << 7) / 181;
+				// b = (b << 7) / 181;
+
+				lcd[pos] = (r << 24) | (g << 16) | (b << 8) | 0xFF;
+			}
 			void step();
 			void reset()
 			{
@@ -1134,10 +704,12 @@ namespace Limeboy
 					// printf("[TM%d] Overflow\n", i);
 					counter[i] = reload[i];
 					overflowed[i] = true;
+
 					if (irq[i])
-					{
-						AGB::bus.request_interrupt(i == 3 ? 0x40 : i == 2 ? 0x20 : i == 1 ? 0x10 : 0x08);
-					}
+						AGB::bus.request_interrupt(i == 3 ? 0x40
+												 : i == 2 ? 0x20
+												 : i == 1 ? 0x10
+												 : 0x08);
 				}
 				else
 					counter[i]++;
@@ -1160,9 +732,9 @@ namespace Limeboy
 					else
 					{
 						cycles[i]++;
-						if (cycles[i] >= divisor[i])
+						while (cycles[i] >= divisor[i])
 						{
-							cycles[i] = 0;
+							cycles[i] -= divisor[i];
 							increment(i);
 						}
 					}
@@ -1184,6 +756,7 @@ namespace Limeboy
 		{
 		}
 		static inline bool must_log = false;
+		static inline bool breakpoint = false;
 
 		void reset()
 		{
@@ -1218,6 +791,7 @@ namespace Limeboy
 
 		void step()
 		{
+			breakpoint = false;
 			cpu.step();
 			ppu.step();
 			timers.step();
@@ -1227,6 +801,7 @@ namespace Limeboy
 		{
 			for (int i = 0; i < 280896; i++) {
 				step();
+				if (breakpoint) return;
 			}
 		}
 
