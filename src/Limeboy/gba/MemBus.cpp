@@ -113,28 +113,6 @@ void Limeboy::AGB::MemBus::dma_update(int num)
 		dma_call(num);
 }
 
-void Limeboy::AGB::MemBus::request_interrupt(uint16_t flag)
-{
-	uint16_t IE = read16(0x04000200, false);
-
-	if ((IO[0x208] & 1) // interrupts not disabled...
-	 && (IE & flag) // ...and corresponding flag is enabled...
-	 && (AGB::cpu.CPSR & AGB::ARM7TDMI::A7TDMI_CondFlags::fI) == 0) // ...and CPSR interrupt flag not set
-	{
-		// then request interrupt
-		// printf("requested interrupt %02X\n", flag);
-
-		// This is done manually
-		uint16_t IF = read16(0x04000202, false);
-		write16(0x04000202, IF | flag, false);
-
-		cpu.enter_exception(0x18);
-
-		// AGB::breakpoint = true;
-		// printf("Hit IRQ (flag: %04X) breakpoint\n", flag);
-	}
-}
-
 uint8_t Limeboy::AGB::MemBus::read8(uint32_t addr, bool update_reg)
 {
 	switch (addr & 0xFF000000)
@@ -493,14 +471,16 @@ void Limeboy::AGB::MemBus::write8(uint32_t addr, uint8_t value, bool update_reg)
 
 		case 0x04000000:
 			addr &= 0x3FF;
-			if (addr == 0x202 || addr == 0x203)
+			if (!update_reg)
+				IO[addr] = value;
+			else if (addr == 0x202 || addr == 0x203)
 				IO[addr] &= ~value;
 			else
 			{
 				IO[addr] = value;
 
 				// If value is written to register in 8-bit pairs, only update on the second write
-				if (update_reg && (addr & 1))
+				if (addr & 1)
 					update_io(addr & ~1, IO[addr & ~1] | (value << 8));
 			}
 			break;
@@ -554,7 +534,12 @@ void Limeboy::AGB::MemBus::write16(uint32_t addr, uint16_t value, bool update_re
 
 		case 0x04000000:
 			addr &= 0x3FF;
-			if (addr == 0x202)
+			if (!update_reg)
+			{
+				IO[addr] = value & 0xFF;
+				IO[addr+1] = value >> 8;
+			}
+			else if (addr == 0x202)
 			{
 				IO[addr] &= ~(value & 0xFF);
 				IO[addr+1] &= ~(value >> 8);
