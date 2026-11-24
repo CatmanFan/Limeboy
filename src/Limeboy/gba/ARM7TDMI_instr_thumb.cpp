@@ -24,11 +24,6 @@ static void CPU_LOG(const bool must_log, const uint32_t pc, const char* fmt, ...
 	printf("[ARMv4:%08X] %s\n", (unsigned int)pc, szBuff);
 }
 
-/** NOTE:
-/   Identical to arm_bx except for:
-/   - halfword
-/   - Rm position in instruction
-/   *************************/
 void Limeboy::AGB::ARM7TDMI::thumb_bx(struct Pipeline &instr)
 {
 	uint8_t Rm = instr.halfword >> 3 & 0xF;
@@ -41,11 +36,6 @@ void Limeboy::AGB::ARM7TDMI::thumb_bx(struct Pipeline &instr)
 	pipeline_needs_flush = true;
 }
 
-/** NOTE:
-/   Identical to arm_b_bl except for:
-/   - halfword
-/   - bitshift by 1 instead of 2
-/   *************************/
 void Limeboy::AGB::ARM7TDMI::thumb_bcc(struct Pipeline &instr)
 {
 	bool cond = false;
@@ -71,7 +61,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_bcc(struct Pipeline &instr)
 	if (!cond)
 	{
 		// Taken as a NOP
-		cycles++;
+		cycles += S_CYCLE(1);
 		return;
 	}
 
@@ -136,12 +126,10 @@ void Limeboy::AGB::ARM7TDMI::thumb_bl_blx(struct Pipeline &instr)
 		CPU_LOG(AGB::must_log, instr.addr, "BL %08X", offset);
 		register_set(LR, register_read(PC) + (int64_t)offset);
 	}
+
+	cycles += S_CYCLE(3) + N_CYCLE(1);
 }
 
-/** NOTE:
-/   Identical to arm_bx except for:
-/   - halfword
-/   *************************/
 void Limeboy::AGB::ARM7TDMI::thumb_swi(struct Pipeline &instr)
 {
 	CPU_LOG(AGB::must_log, instr.addr, "SWI %02X", instr.halfword & 0xFF);
@@ -212,6 +200,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_lsl_lsr_asr(struct Pipeline &instr)
 	CPSR_FLAG(fN, result & 0x80000000)
 	CPSR_FLAG(fZ, result == 0)
 	R[Rd] = result;
+	cycles += S_CYCLE(1);
 }
 
 void Limeboy::AGB::ARM7TDMI::thumb_mov_cmp_add_sub(struct Pipeline &instr)
@@ -238,7 +227,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_mov_cmp_add_sub(struct Pipeline &instr)
 				CPSR_FLAG(fZ, result == 0)
 				CPSR_FLAG(fC, ((int64_t)R[Rd] - (int64_t)value) >= 0)
 				CPSR_FLAG(fV, (R[Rd] & 0x80000000) != (value & 0x80000000) && (R[Rd] & 0x80000000) != (result & 0x80000000))
-				if (op == 3) R[Rd] = result;
+				if (op == 3)
+					R[Rd] = result;
 			}
 			break;
 
@@ -254,6 +244,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_mov_cmp_add_sub(struct Pipeline &instr)
 			}
 			break;
 	}
+
+	cycles += S_CYCLE(1);
 }
 
 void Limeboy::AGB::ARM7TDMI::thumb_ldr_str_reg(struct Pipeline &instr)
@@ -384,6 +376,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_add_sub(struct Pipeline &instr)
 
 	CPSR_FLAG(fN, R[Rd] & 0x80000000)
 	CPSR_FLAG(fZ, R[Rd] == 0)
+	cycles += S_CYCLE(1);
 }
 
 void Limeboy::AGB::ARM7TDMI::thumb_push_pop(struct Pipeline &instr)
@@ -430,6 +423,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(struct Pipeline &instr)
 
 	if (L)
 	{
+		int s_cycles = 0;
+
 		CPU_LOG(AGB::must_log, instr.addr, "POP {%s%s}", Rlist_log, R_bit ? ",PC" : "");
 		address = register_read(SP);
 		address_end = register_read(SP) + 4 * (set_bits + R_bit);
@@ -440,6 +435,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(struct Pipeline &instr)
 			{
 				R[i] = AGB::bus.read32(address & ~3); // force-align
 				address += 4;
+				s_cycles++;
 			}
 		}
 
@@ -449,13 +445,18 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(struct Pipeline &instr)
 			// register_set automatically masks by 0xFFFFFFFE
 			register_set(PC, AGB::bus.read32(address & ~3)); // force-align
 			address += 4;
+			s_cycles++;
 		}
 
 		assert(address_end == address);
 		register_set(SP, address_end);
+
+		cycles += S_CYCLE(R_bit ? s_cycles + 1 : s_cycles) + N_CYCLE(R_bit ? 2 : 1) + I_CYCLE(1);
 	}
 	else
 	{
+		int s_cycles = 0;
+
 		CPU_LOG(AGB::must_log, instr.addr, "PUSH {%s%s}", Rlist_log, R_bit ? ",LR" : "");
 		address = register_read(SP) - 4 * (set_bits + R_bit);
 		address_end = register_read(SP) - 4;
@@ -466,6 +467,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(struct Pipeline &instr)
 			{
 				AGB::bus.write32(address & ~3, R[i]); // force-align
 				address += 4;
+				s_cycles++;
 			}
 		}
 
@@ -473,10 +475,14 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(struct Pipeline &instr)
 		{
 			AGB::bus.write32(address & ~3, register_read(LR)); // force-align
 			address += 4;
+			s_cycles++;
 		}
 
 		assert(address_end == address - 4);
 		register_set(SP, register_read(SP) - 4 * (set_bits + R_bit));
+
+		s_cycles = std::max(s_cycles-1, 0);
+		cycles += S_CYCLE(s_cycles) + N_CYCLE(2);
 	}
 }
 
@@ -548,11 +554,11 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(struct Pipeline &instr)
 			{
 				CPSR_FLAG(fC, R[Rd] & (1 << (32 - shift)))
 				R[Rd] = R[Rd] << shift;
-				cycles += I_CYCLE(1);
 			}
 
 			CPSR_FLAG(fN, R[Rd] & 0x80000000)
 			CPSR_FLAG(fZ, R[Rd] == 0)
+			cycles += I_CYCLE(1);
 			break;
 		}
 
@@ -575,11 +581,11 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(struct Pipeline &instr)
 			{
 				CPSR_FLAG(fC, R[Rd] & (1 << (shift - 1)))
 				R[Rd] = R[Rd] >> shift;
-				cycles += I_CYCLE(1);
 			}
 
 			CPSR_FLAG(fN, R[Rd] & 0x80000000)
 			CPSR_FLAG(fZ, R[Rd] == 0)
+			cycles += I_CYCLE(1);
 			break;
 		}
 
@@ -599,11 +605,11 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(struct Pipeline &instr)
 					CPSR_FLAG(fC, R[Rd] & 1)
 					R[Rd] = (R[Rd] >> 1) | (R[Rd] & 0x80000000);
 				}
-				cycles += I_CYCLE(1);
 			}
 
 			CPSR_FLAG(fN, R[Rd] & 0x80000000)
 			CPSR_FLAG(fZ, R[Rd] == 0)
+			cycles += I_CYCLE(1);
 			break;
 		}
 
@@ -626,11 +632,11 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(struct Pipeline &instr)
 					CPSR_FLAG(fC, R[Rd] & 1)
 					R[Rd] = (R[Rd] >> 1) | ((R[Rd] & 1) << 31);
 				}
-				cycles += I_CYCLE(1);
 			}
 
 			CPSR_FLAG(fN, R[Rd] & 0x80000000)
 			CPSR_FLAG(fZ, R[Rd] == 0)
+			cycles += I_CYCLE(1);
 			break;
 		}
 
@@ -704,6 +710,11 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(struct Pipeline &instr)
 			CPSR_FLAG(fZ, result == 0)
 			R[Rd] = result;
 
+			cycles += I_CYCLE(1);
+			if (result & 0xFF000000) cycles += I_CYCLE(1);
+			if (result & 0x00FF0000) cycles += I_CYCLE(1);
+			if (result & 0x0000FF00) cycles += I_CYCLE(1);
+
 			// "In earlier versions of the architecture, the value of the C flag was UNPREDICTABLE after a MUL instruction." (ARM Architecture Reference Manual)
 			// unchanged in ARMv5T+
 			break;
@@ -776,6 +787,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldm_stm(struct Pipeline &instr)
 
 	if (L)
 	{
+		int s_cycles = 0;
 		CPU_LOG(AGB::must_log, instr.addr, "LDMIA R%d!, {%s}", Rb, Rlist_log);
 
 		for (int i = 0; i < 8; i++)
@@ -784,11 +796,15 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldm_stm(struct Pipeline &instr)
 			{
 				R[i] = AGB::bus.read32(address);
 				address += 4;
+				s_cycles++;
 			}
 		}
+
+		cycles += S_CYCLE(s_cycles) + N_CYCLE(1) + I_CYCLE(1);
 	}
 	else
 	{
+		int s_cycles = 0;
 		CPU_LOG(AGB::must_log, instr.addr, "STMIA R%d!, {%s}", Rb, Rlist_log);
 
 		for (int i = 0; i < 8; i++)
@@ -797,8 +813,12 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldm_stm(struct Pipeline &instr)
 			{
 				AGB::bus.write32(address, R[i]);
 				address += 4;
+				s_cycles++;
 			}
 		}
+
+		s_cycles = std::max(s_cycles-1, 0);
+		cycles += S_CYCLE(s_cycles) + N_CYCLE(2);
 	}
 
 	assert((R[Rb] + (set_bits << 2) - 4) == address - 4);
@@ -820,6 +840,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_add_cmp_mov_hi(struct Pipeline &instr)
 		case 0b00:
 			CPU_LOG(AGB::must_log, instr.addr, "ADD R%d,R%d", Rd, Rs);
 			register_set(Rd, register_read(Rd) + register_read(Rs));
+
+			cycles += S_CYCLE(1);
 			break;
 
 		case 0b01:
@@ -834,18 +856,24 @@ void Limeboy::AGB::ARM7TDMI::thumb_add_cmp_mov_hi(struct Pipeline &instr)
 			CPSR_FLAG(fZ, result == 0)
 			CPSR_FLAG(fC, ((int64_t)operand1 - (int64_t)operand2) >= 0)
 			CPSR_FLAG(fV, (operand1 & 0x80000000) != (operand2 & 0x80000000) && (operand1 & 0x80000000) != (result & 0x80000000))
+
+			cycles += S_CYCLE(1);
 			break;
 		}
 
 		case 0b10:
 			CPU_LOG(AGB::must_log, instr.addr, "MOV R%d,R%d", Rd, Rs);
 			register_set(Rd, register_read(Rs));
+
+			cycles += S_CYCLE(1);
 			break;
 
 		case 0b11:
 			CPU_LOG(AGB::must_log, instr.addr, "BX R%d", Rs);
 			CPSR_FLAG(fT, register_read(Rs) & 1);
 			register_set(PC, register_read(Rs));
+
+			cycles += S_CYCLE(2) + N_CYCLE(1);
 			break;
 	}
 }
@@ -884,6 +912,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_add_sp_or_pc(struct Pipeline &instr)
 
 	CPU_LOG(AGB::must_log, instr.addr, "ADD R%d,%s,#%d", Rd, is_SP ? "SP" : "PC", Word8);
 	R[Rd] = (is_SP ? register_read(SP) : (register_read(PC) & 0xFFFFFFFC)) + Word8;
+
+	cycles += S_CYCLE(1);
 }
 
 void Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_ldrsh_ldrsb_reg(struct Pipeline &instr)
@@ -899,6 +929,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_ldrsh_ldrsb_reg(struct Pipeline &in
 	{
 		CPU_LOG(AGB::must_log, instr.addr, "STRH R%d,[R%d,R%d]", Rd, Rb, Ro);
 		AGB::bus.write16(address & ~1, R[Rd] & 0xFFFF); // force-align
+
+		cycles += N_CYCLE(2);
 	}
 
 	else if (!S && H)
@@ -909,18 +941,22 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_ldrsh_ldrsb_reg(struct Pipeline &in
 		R[Rd] = AGB::bus.read16(address & ~1);
 		if (address & 1)
 			R[Rd] = (R[Rd] >> 8) | ((R[Rd] & 0xFF) << 24);
+
+		cycles += S_CYCLE(1) + N_CYCLE(1) + I_CYCLE(1);
 	}
 
 	else if (S && !H)
 	{
-		CPU_LOG(AGB::must_log, instr.addr, "LDRSB R%d,[R%d,R%d]", Rd, Rb, Ro);
+		CPU_LOG(AGB::must_log, instr.addr, "LDSB R%d,[R%d,R%d]", Rd, Rb, Ro);
 		R[Rd] = AGB::bus.read8(address);
 		if (R[Rd] & 0x80) R[Rd] |= 0xFFFFFF00;
+
+		cycles += S_CYCLE(1) + N_CYCLE(1) + I_CYCLE(1);
 	}
 
 	else
 	{
-		CPU_LOG(AGB::must_log, instr.addr, "LDRSH R%d,[R%d,R%d]", Rd, Rb, Ro);
+		CPU_LOG(AGB::must_log, instr.addr, "LDSH R%d,[R%d,R%d]", Rd, Rb, Ro);
 
 		// if ODD address, then do LDRSB instead of LDRSH (per GBA/NDS7 behaviour)
 		if (address & 1)
@@ -933,6 +969,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_ldrsh_ldrsb_reg(struct Pipeline &in
 			R[Rd] = AGB::bus.read16(address);
 			if (R[Rd] & 0x8000) R[Rd] |= 0xFFFF0000;
 		}
+
+		cycles += S_CYCLE(1) + N_CYCLE(1) + I_CYCLE(1);
 	}
 }
 
@@ -953,11 +991,15 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_imm(struct Pipeline &instr)
 		R[Rd] = AGB::bus.read16(address & ~1);
 		if (address & 1)
 			R[Rd] = (R[Rd] >> 8) | ((R[Rd] & 0xFF) << 24);
+
+		cycles += S_CYCLE(1) + N_CYCLE(1) + I_CYCLE(1);
 	}
 
 	else
 	{
 		CPU_LOG(AGB::must_log, instr.addr, "STRH R%d,[R%d,#%d]", Rd, Rb, Offset5);
 		AGB::bus.write16(address & ~1, R[Rd] & 0xFFFF); // force-align
+
+		cycles += N_CYCLE(2);
 	}
 }
