@@ -204,7 +204,7 @@ void Limeboy::AGB::ARM7TDMI::arm_swp(struct Pipeline &instr)
 	}
 	else
 	{
-		uint32_t prev = AGB::bus.read32(address);
+		uint32_t prev = AGB::bus.read32(address & ~3); // force-align
 		for (uint8_t i = 0; i < ((address & 3) * 4); i++)
 			prev = ((prev & 1) << 31) | (prev >> 1);
 
@@ -245,7 +245,49 @@ void Limeboy::AGB::ARM7TDMI::arm_ldr_str(struct Pipeline &instr)
 	{
 		// I = Uses register offset
 		uint8_t Rm = instr.word & 0xF;
-		arm_shift_reg_ldr_str(offset, instr.word >> 4 & 0xFF, Rm);
+		uint8_t amount = (instr.word & 0b10000) ? register_read(instr.word >> 8 & 0xF, 0) & 0xFF // bottom byte of Rs
+												: instr.word >> 7 & 0x1F; // 5-bit unsigned integer
+
+		switch (instr.word & 0b110'0000)
+		{
+			// Logical shift left
+			case 0b000'0000:
+				offset = register_read(Rm, 0);
+				offset <<= amount;
+				break;
+
+			// Logical shift right
+			case 0b010'0000:
+				if (amount == 0)
+					offset = 0;
+				else
+				{
+					offset = register_read(Rm, 0);
+					offset >>= amount;
+				}
+				break;
+
+			// Arithmetic shift right
+			case 0b100'0000:
+				offset = register_read(Rm, 0);
+				if (amount == 0)
+					offset = (offset & 0x80000000) ? 0xFFFFFFFF : 0;
+				else {
+					for (uint8_t i = 0; i < amount; i++)
+						offset = (offset >> 1) | (offset & 0x80000000);
+				}
+				break;
+
+			// Rotate right
+			case 0b110'0000:
+				offset = register_read(Rm, 0);
+				amount &= 31;
+				if (amount == 0) // Rotate right by extend (RRX)
+					offset = (offset >> 1) | ((CPSR & fC) ? 0x80000000 : 0);
+				else
+					offset = (offset >> amount) | (offset << (32 - amount));
+				break;
+		}
 
 		if (P) sprintf(offset_log, "[R%d,%sR%d]%s", Rn, U ? "+" : "-", Rm, W ? "!" : "");
 		else   sprintf(offset_log, "[R%d],%sR%d", Rn, U ? "+" : "-", Rm);
@@ -272,7 +314,7 @@ void Limeboy::AGB::ARM7TDMI::arm_ldr_str(struct Pipeline &instr)
 			register_set(Rd, AGB::bus.read8(address));
 		else
 		{
-			uint32_t value = AGB::bus.read32(address & ~3);
+			uint32_t value = AGB::bus.read32(address & ~3); // force-align
 			uint16_t amount = ((address & 3) << 3) & 31;
 			value = (value >> amount) | (value << (32 - amount));
 
@@ -293,7 +335,7 @@ void Limeboy::AGB::ARM7TDMI::arm_ldr_str(struct Pipeline &instr)
 		if (B)
 			AGB::bus.write8(address, register_read(Rd, 4) & 0xFF);
 		else
-			AGB::bus.write32(address & ~3, register_read(Rd, 4));
+			AGB::bus.write32(address & ~3, register_read(Rd, 4)); // force-align
 
 		cycles += N_CYCLE(2);
 	}
@@ -332,11 +374,138 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 	}
 	else
 	{
-		if (R)
-			pc_increment += 4;
-
 		uint8_t Rm = instr.word & 0xF;
-		arm_shift_reg_alu(operand2, carry_out, instr.word >> 4 & 0xFF, Rm);
+		uint8_t amount;
+		if (R) {
+			amount = register_read(instr.word >> 8 & 0xF) & 0xFF; // bottom byte of Rs
+			pc_increment += 4;
+		}
+		else
+			amount = instr.word >> 7 & 0b11111; // 5-bit unsigned integer
+
+		operand2 = register_read(Rm, pc_increment);
+
+		switch (instr.word & 0b111'0000)
+		{
+			// Logical shift left (by imm)
+			case 0b000'0000:
+				if (amount > 0)
+				{
+					carry_out = operand2 & (1 << (32 - amount));
+					operand2 <<= amount;
+				}
+				break;
+
+			// Logical shift right (by imm)
+			case 0b010'0000:
+				if (amount == 0)
+				{
+					carry_out = operand2 & 0x80000000;
+					operand2 = 0;
+				}
+				else
+				{
+					carry_out = operand2 & (1 << (amount - 1));
+					operand2 >>= amount;
+				}
+				break;
+
+			// Arithmetic shift right (by imm)
+			case 0b100'0000:
+				if (amount == 0)
+				{
+					carry_out = operand2 & 0x80000000;
+					operand2 = carry_out ? 0xFFFFFFFF : 0;
+				}
+				else
+				{
+					for (uint8_t i = 0; i < amount; i++) {
+						carry_out = operand2 & 1;
+						operand2 = (operand2 >> 1) | (operand2 & 0x80000000);
+					}
+				}
+				break;
+
+			// Rotate right (by imm)
+			case 0b110'0000:
+				if (amount == 0) // Rotate right by extend (RRX)
+				{
+					carry_out = operand2 & 1;
+					operand2 = (operand2 >> 1) | ((CPSR & fC) ? 0x80000000 : 0);
+				}
+				else
+				{
+					carry_out = operand2 & (1 << (amount - 1));
+					operand2 = (operand2 >> amount) | (operand2 << (32 - amount));
+				}
+				break;
+
+			// Logical shift left (by reg)
+			case 0b001'0000:
+				if (amount > 32)
+				{
+					carry_out = false;
+					operand2 = 0;
+				}
+				else if (amount == 32)
+				{
+					carry_out = operand2 & 1;
+					operand2 = 0;
+				}
+				else if (amount > 0)
+				{
+					carry_out = operand2 & (1 << (32 - amount));
+					operand2 <<= amount;
+				}
+				break;
+
+			// Logical shift right (by reg)
+			case 0b011'0000:
+				if (amount > 32)
+				{
+					carry_out = false;
+					operand2 = 0;
+				}
+				else if (amount == 32)
+				{
+					carry_out = operand2 & 0x80000000;
+					operand2 = 0;
+				}
+				else if (amount > 0)
+				{
+					carry_out = operand2 & (1 << (amount - 1));
+					operand2 >>= amount;
+				}
+				break;
+
+			// Arithmetic shift right (by reg)
+			case 0b101'0000:
+				for (uint8_t i = 0; i < std::min(static_cast<int>(amount), 33); i++)
+				{
+					carry_out = operand2 & 1;
+					operand2 = (operand2 >> 1) | (operand2 & 0x80000000);
+				}
+				break;
+
+			// Rotate right (by reg)
+			case 0b111'0000:
+			{
+				uint16_t Rs = register_read(instr.word >> 8 & 0xF) & 0xFFFF; // bottom half-word of Rs
+				if (Rs != 0)
+				{
+					if (amount == 0)
+					{
+						carry_out = operand2 & 0x80000000;
+					}
+					else
+					{
+						carry_out = operand2 & (1 << (amount - 1));
+						operand2 = (operand2 >> amount) | (operand2 << (32 - amount));
+					}
+				}
+				break;
+			}
+		}
 		sprintf(operand_log, "R%d", Rm);
 
 		cycles += I_CYCLE(1);
@@ -644,8 +813,7 @@ void Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh(struct Pipeline &instr)
 
 		if (H) // LDRH, LDRSH
 		{
-			// non-halfword-aligned is unpredictable, ignored
-			value = AGB::bus.read16(address);
+			value = AGB::bus.read16(address & ~1); // force-align
 			if (S && (value & 0x8000)) value |= 0xFFFF0000;
 			register_set(Rd, value);
 		}
@@ -667,7 +835,7 @@ void Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh(struct Pipeline &instr)
 		// (!L && S) is unpredictable, ignored
 
 		uint32_t halfword_value = register_read(Rd, 4) & 0xFFFF;
-		AGB::bus.write16(address, halfword_value);
+		AGB::bus.write16(address & ~1, halfword_value); // force-align
 
 		cycles += N_CYCLE(2);
 	}
@@ -762,7 +930,7 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 			{
 				if (Rlist[i])
 				{
-					uint32_t reg_data = AGB::bus.read32(address);
+					uint32_t reg_data = AGB::bus.read32(address & ~3); // force-align
 					address += 4;
 					// printf("R%i = %08X\n", i, reg_data);
 
@@ -789,7 +957,7 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 			{
 				if (Rlist[i])
 				{
-					uint32_t reg_data = AGB::bus.read32(address);
+					uint32_t reg_data = AGB::bus.read32(address & ~3); // force-align
 					address += 4;
 
 					if (i == 15) {
@@ -815,7 +983,7 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 			if (Rlist[i])
 			{
 				uint32_t reg_data = S ? R[i] : register_read(i);
-				AGB::bus.write32(address & ~3, reg_data);
+				AGB::bus.write32(address & ~3, reg_data); // force-align
 				address += 4;
 
 				s_cycles++;

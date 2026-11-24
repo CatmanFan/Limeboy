@@ -179,9 +179,6 @@ namespace Limeboy
 			};
 			struct Pipeline pipelines[3];
 
-			void arm_shift_reg_alu(uint32_t &value, bool &carry_out, uint8_t opcode, uint8_t Rm);
-			void arm_shift_reg_ldr_str(uint32_t &value, uint8_t opcode, uint8_t Rm);
-
 			void arm_bx(struct Pipeline &instr);
 			void arm_b_bl(struct Pipeline &instr);
 			void arm_mul_mla(struct Pipeline &instr);
