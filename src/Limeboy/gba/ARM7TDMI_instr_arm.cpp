@@ -310,6 +310,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 	uint8_t Rn = instr.word >> 16 & 0xF; // first operand
 	bool S = instr.word >> 20 & 1;
 	bool I = instr.word >> 25 & 1;
+	bool R = instr.word >> 4 & 1;
 	uint8_t op = instr.word >> 21 & 0xF;
 	uint32_t operand2;
 	char operand_log[12];
@@ -329,7 +330,9 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 	}
 	else
 	{
-		pc_increment = 4;
+		if (R)
+			pc_increment += 4;
+
 		uint8_t Rm = instr.word & 0xF;
 		arm_shift_reg_alu(operand2, carry_out, instr.word >> 4 & 0xFF, Rm);
 		sprintf(operand_log, "R%d", Rm);
@@ -351,7 +354,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 			{
 				uint32_t result = register_read(Rn, pc_increment) & operand2;
 
-				if (S && Rd == R15)
+				if (S && Rd == R15 && op != 0b1000)
 					CPSR = register_read(SPSR);
 				else if (S || op == 0b1000) {
 					CPSR_FLAG(fN, result & 0x80000000)
@@ -373,7 +376,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 			{
 				uint32_t result = register_read(Rn, pc_increment) ^ operand2;
 
-				if (S && Rd == R15)
+				if (S && Rd == R15 && op != 0b1001)
 					CPSR = register_read(SPSR);
 				else if (S || op == 0b1001) {
 					CPSR_FLAG(fN, result & 0x80000000)
@@ -402,7 +405,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 					operand2_combined = operand2;
 				uint32_t result = operand1 + operand2_combined;
 
-				if (S && Rd == R15)
+				if (S && Rd == R15 && op != 0b1011)
 					CPSR = register_read(SPSR);
 				else if (S || op == 0b1011) {
 					CPSR_FLAG(fN, result & 0x80000000)
@@ -452,7 +455,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 				}
 				result = operand1 - operand2_combined;
 
-				if (S && Rd == R15)
+				if (S && Rd == R15 && op != 0b1010)
 					CPSR = register_read(SPSR);
 				else if (S || op == 0b1010) {
 					CPSR_FLAG(fN, result & 0x80000000)
@@ -555,8 +558,8 @@ void Limeboy::AGB::ARM7TDMI::arm_mrs(struct Pipeline &instr)
 
 	// Rd == R15 is unpredictable, ignored
 	// Executing in system or user mode (i.e. banked SPSR not present) is unpredictable, ignored
-
-	register_set(Rd, R_bit ? register_read(SPSR) : CPSR);
+	if (!(R_bit && ((CPSR & SystemMode) == SystemMode || (CPSR & SystemMode) == UserMode)))
+		register_set(Rd, R_bit ? register_read(SPSR) : CPSR);
 
 	cycles += S_CYCLE(1);
 }
@@ -589,19 +592,18 @@ void Limeboy::AGB::ARM7TDMI::arm_msr(struct Pipeline &instr)
 	if (R_bit)
 	{
 		if ((CPSR & SystemMode) != SystemMode && (CPSR & SystemMode) != UserMode) {
-			if (f) register_set(SPSR, (register_read(SPSR) & ~0xFF000000) | (value & 0xFF000000));
-			if (s) register_set(SPSR, (register_read(SPSR) & ~0x00FF0000) | (value & 0x00FF0000));
-			if (x) register_set(SPSR, (register_read(SPSR) & ~0x0000FF00) | (value & 0x0000FF00));
-			if (c) register_set(SPSR, (register_read(SPSR) & ~0x000000FF) | (value & 0x000000FF));
+			if (f) register_set(SPSR, (register_read(SPSR) & 0x00FFFFFF) | (value & 0xFF000000));
+			if (s) register_set(SPSR, (register_read(SPSR) & 0xFF00FFFF) | (value & 0x00FF0000));
+			if (x) register_set(SPSR, (register_read(SPSR) & 0xFFFF00FF) | (value & 0x0000FF00));
+			if (c) register_set(SPSR, (register_read(SPSR) & 0xFFFFFF00) | (value & 0x000000FF));
 		}
 	}
 	else
 	{
-		// Executing in system or user mode (i.e. SPSR not present) is unpredictable, ignored
-		if (f) { CPSR &= ~0xFF000000; CPSR |= (value & 0xFF000000); }
-		if (s && (CPSR & SystemMode) != UserMode) { CPSR &= ~0x00FF0000; CPSR |= (value & 0x00FF0000); } // i.e. non-privileged
-		if (x && (CPSR & SystemMode) != UserMode) { CPSR &= ~0x0000FF00; CPSR |= (value & 0x0000FF00); }
-		if (c && (CPSR & SystemMode) != UserMode) { CPSR &= ~0x000000FF; CPSR |= (value & 0x000000FF) | 0x10; }
+		if (f) { CPSR &= 0x00FFFFFF; CPSR |= (value & 0xFF000000); }
+		if (s && (CPSR & SystemMode) != UserMode) { CPSR &= 0xFF00FFFF; CPSR |= (value & 0x00FF0000); }
+		if (x && (CPSR & SystemMode) != UserMode) { CPSR &= 0xFFFF00FF; CPSR |= (value & 0x0000FF00); }
+		if (c && (CPSR & SystemMode) != UserMode) { CPSR &= 0xFFFFFF00; CPSR |= (value & 0x000000FF); }
 	}
 
 	cycles += S_CYCLE(1);

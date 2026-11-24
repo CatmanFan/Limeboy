@@ -270,15 +270,8 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 		case UserMode:
 			switch (index)
 			{
-				default:
-					R[index] = value;
-					break;
-
-				case A7TDMI_Regs::R13:
-				case A7TDMI_Regs::SP:
-					R[13] = value;
-					break;
-
+				default: R[index] = value; break;
+				case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: R[13] = value; break;
 				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: R[14] = value; break;
 				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ~1; pipeline_needs_flush = true; break;
 
@@ -355,14 +348,17 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 
 void Limeboy::AGB::ARM7TDMI::arm_shift_reg_alu(uint32_t &value, bool &carry_out, uint8_t opcode, uint8_t Rm)
 {
-	uint8_t amount = (opcode & 1) ? register_read(opcode >> 4 & 0xF, 0) & 0xFF // bottom byte of Rs
-								  : opcode >> 3 & 0x1F; // 5-bit unsigned integer
+	uint8_t amount;
+	if (opcode & 1)
+		amount = register_read(opcode >> 4 & 0xF) & 0xFF; // bottom byte of Rs
+	else
+		amount = opcode >> 3 & 0x1F; // 5-bit unsigned integer
 
 	switch (opcode & 0b111)
 	{
 		// Logical shift left (by imm)
 		case 0b000:
-			value = register_read(Rm, 0);
+			value = register_read(Rm);
 			if (amount > 0)
 			{
 				carry_out = value & (1 << (32 - amount));
@@ -372,7 +368,7 @@ void Limeboy::AGB::ARM7TDMI::arm_shift_reg_alu(uint32_t &value, bool &carry_out,
 
 		// Logical shift right (by imm)
 		case 0b010:
-			value = register_read(Rm, 0);
+			value = register_read(Rm);
 			if (amount == 0)
 			{
 				carry_out = value & 0x80000000;
@@ -387,7 +383,7 @@ void Limeboy::AGB::ARM7TDMI::arm_shift_reg_alu(uint32_t &value, bool &carry_out,
 
 		// Arithmetic shift right (by imm)
 		case 0b100:
-			value = register_read(Rm, 0);
+			value = register_read(Rm);
 			if (amount == 0)
 			{
 				carry_out = value & 0x80000000;
@@ -404,7 +400,7 @@ void Limeboy::AGB::ARM7TDMI::arm_shift_reg_alu(uint32_t &value, bool &carry_out,
 
 		// Rotate right (by imm)
 		case 0b110:
-			value = register_read(Rm, 0);
+			value = register_read(Rm);
 			if (amount == 0) // Rotate right by extend (RRX)
 			{
 				carry_out = value & 1;
@@ -420,7 +416,17 @@ void Limeboy::AGB::ARM7TDMI::arm_shift_reg_alu(uint32_t &value, bool &carry_out,
 		// Logical shift left (by reg)
 		case 0b001:
 			value = register_read(Rm, 4);
-			if (amount > 0)
+			if (amount > 32)
+			{
+				carry_out = false;
+				value = 0;
+			}
+			else if (amount == 32)
+			{
+				carry_out = value & 1;
+				value = 0;
+			}
+			else if (amount > 0)
 			{
 				carry_out = value & (1 << (32 - amount));
 				value <<= amount;
@@ -430,7 +436,17 @@ void Limeboy::AGB::ARM7TDMI::arm_shift_reg_alu(uint32_t &value, bool &carry_out,
 		// Logical shift right (by reg)
 		case 0b011:
 			value = register_read(Rm, 4);
-			if (amount > 0)
+			if (amount > 32)
+			{
+				carry_out = false;
+				value = 0;
+			}
+			else if (amount == 32)
+			{
+				carry_out = value & 0x80000000;
+				value = 0;
+			}
+			else if (amount > 0)
 			{
 				carry_out = value & (1 << (amount - 1));
 				value >>= amount;
@@ -440,7 +456,7 @@ void Limeboy::AGB::ARM7TDMI::arm_shift_reg_alu(uint32_t &value, bool &carry_out,
 		// Arithmetic shift right (by reg)
 		case 0b101:
 			value = register_read(Rm, 4);
-			for (uint8_t i = 0; i < amount; i++)
+			for (uint8_t i = 0; i < std::min(static_cast<int>(amount), 33); i++)
 			{
 				carry_out = value & 1;
 				value = (value >> 1) | (value & 0x80000000);
@@ -449,13 +465,22 @@ void Limeboy::AGB::ARM7TDMI::arm_shift_reg_alu(uint32_t &value, bool &carry_out,
 
 		// Rotate right (by reg)
 		case 0b111:
+		{
 			value = register_read(Rm, 4);
-			for (uint8_t i = 0; i < amount; i++)
+			uint16_t Rs = register_read(opcode >> 4 & 0xF) & 0xFFFF;
+			if (Rs != 0)
 			{
-				carry_out = value & (1 << (amount - 1));
-				value = (value >> amount) | (value << (32 - amount));
+				if (amount > 0) {
+					for (uint8_t i = 0; i < amount; i++)
+					{
+						carry_out = value & (1 << (amount - 1));
+						value = (value >> amount) | (value << (32 - amount));
+					}
+				} else
+					carry_out = value & 0x80000000;
 			}
 			break;
+		}
 	}
 }
 

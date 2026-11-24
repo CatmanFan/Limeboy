@@ -238,34 +238,48 @@ namespace Limeboy
 					// Reset
 					default:
 					case 0x00:
-						mode = fF | SupervisorMode;
+						R13_svc = register_read(R13);
 						R14_svc = R[15];
 						SPSR_svc = CPSR;
 
+						mode = fF | SupervisorMode;
 						pc_vector = 0x0000;
 						break;
 
+					// SWI
+					case 0x08:
+						R13_svc = register_read(R13);
+						R14_svc = R[15] - ((CPSR & fT) ? 2 : 4);
+						SPSR_svc = CPSR;
+
+						mode = SupervisorMode;
+						pc_vector = 0x0008;
+						break;
+
+					// IRQ
+					case 0x18:
+						R13_irq = register_read(R13);
+						R14_irq = R[15] + 4;
+						SPSR_irq = CPSR;
+
+						mode = IRQMode;
+						pc_vector = 0x0018;
+						break;
+
 					// Undefined Instr.
-					case 0x04:
+					/*case 0x04:
 						mode = UndefinedMode;
+						R13_und = register_read(R13);
 						R14_und = R[15];
 						SPSR_und = CPSR;
 
 						pc_vector = 0x0004;
 						break;
 
-					// SWI
-					case 0x08:
-						mode = SupervisorMode;
-						R14_svc = R[15] - ((CPSR & fT) ? 2 : 4);
-						SPSR_svc = CPSR;
-
-						pc_vector = 0x0008;
-						break;
-
 					// Prefetch Abort
 					case 0x0C:
 						mode = AbortMode;
+						R13_abt = register_read(R13);
 						R14_abt = R[15];
 						SPSR_abt = CPSR;
 
@@ -275,6 +289,7 @@ namespace Limeboy
 					// Data Abort
 					case 0x10:
 						mode = AbortMode;
+						R13_abt = register_read(R13);
 						R14_abt = R[15];
 						SPSR_abt = CPSR;
 
@@ -284,20 +299,11 @@ namespace Limeboy
 					// 26-bit Exceeded
 					case 0x14:
 						mode = SupervisorMode;
+						R13_svc = register_read(R13);
 						R14_svc = R[15];
 						SPSR_svc = CPSR;
 
 						pc_vector = 0x0014;
-						break;
-
-					// IRQ
-					case 0x18:
-						mode = IRQMode;
-						R13_irq = register_read(R13);
-						R14_irq = R[15] + 4;
-						SPSR_irq = CPSR;
-
-						pc_vector = 0x0018;
 						break;
 
 					// FIQ
@@ -313,7 +319,7 @@ namespace Limeboy
 						SPSR_fiq = CPSR;
 
 						pc_vector = 0x001C;
-						break;
+						break;*/
 				}
 
 				CPSR &= ~(fT | SystemMode);
@@ -328,6 +334,13 @@ namespace Limeboy
 				execute(); // stage 3
 				fetch(); // stage 1
 				decode(); // stage 2
+
+				// Service IRQ
+				uint16_t IME = AGB::bus.IO[0x208] | (AGB::bus.IO[0x209] << 8);
+				uint16_t IF = AGB::bus.IO[0x202] | (AGB::bus.IO[0x203] << 8);
+				uint16_t IE = AGB::bus.IO[0x200] | (AGB::bus.IO[0x201] << 8);
+				if ((IME & 1) != 0 && (IE & IF) != 0 && (CPSR & fI) == 0)
+					cpu.enter_exception(0x18);
 
 				if (pipeline_needs_flush)
 					flush_pipeline();
@@ -387,9 +400,14 @@ namespace Limeboy
 				memset(SRAM, 0, sizeof(SRAM));
 			}
 
+			static inline void request_interrupt(uint16_t flag)
+			{
+				IO[0x202] |= flag & 0xFF;
+				IO[0x203] |= flag >> 8;
+			}
+
 			static void dma_call(int num);
 			static void dma_update(int num);
-			static void request_interrupt(uint16_t flag);
 
 			static uint8_t read8(uint32_t addr, bool update_reg = true);
 			static uint16_t read16(uint32_t addr, bool update_reg = true);
@@ -714,7 +732,7 @@ namespace Limeboy
 				else
 					counter[i]++;
 
-				AGB::bus.write16(0x4000100 + (i << 2), counter[i], false);
+				AGB::bus.write16(0x04000100 + (i << 2), counter[i], false);
 			}
 
 			void step()
