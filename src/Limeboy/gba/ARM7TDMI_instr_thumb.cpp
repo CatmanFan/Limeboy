@@ -150,6 +150,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldr_relpc(struct Pipeline &instr)
 
 	CPU_LOG(AGB::must_log, instr.addr, "LDR R%d,[PC,%02X]", Rd, instr.halfword & 0xFF);
 	uint32_t value = AGB::bus.read32(address & ~3); // force-align
+	// ... and rotate if misaligned
 	uint16_t amount = ((address & 3) << 3) & 31;
 	R[Rd] = (value >> amount) | (value << (32 - amount));
 
@@ -268,6 +269,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldr_str_reg(struct Pipeline &instr)
 		{
 			CPU_LOG(AGB::must_log, instr.addr, "LDR R%d,[R%d,R%d]", Rd, Rb, Ro);
 			uint32_t value = AGB::bus.read32(address & ~3); // force-align
+			// ... and rotate if misaligned
 			uint16_t amount = ((address & 3) << 3) & 31;
 			R[Rd] = (value >> amount) | (value << (32 - amount));
 		}
@@ -888,7 +890,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldr_str_sp(struct Pipeline &instr)
 	if (L)
 	{
 		CPU_LOG(AGB::must_log, instr.addr, "LDR R%d,[SP,#%d]", Rd, Word8);
-		uint32_t value = AGB::bus.read32(address & ~3);
+		uint32_t value = AGB::bus.read32(address & ~3); // force-align
+		// ... and rotate if misaligned
 		for (uint8_t i = 0; i < (address & 3); i++)
 			value = ((value & 0xFFFFFF00) >> 8) | ((value & 0xFF) << 24);
 		R[Rd] = value;

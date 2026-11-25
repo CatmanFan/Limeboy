@@ -205,6 +205,7 @@ void Limeboy::AGB::ARM7TDMI::arm_swp(struct Pipeline &instr)
 	else
 	{
 		uint32_t prev = AGB::bus.read32(address & ~3); // force-align
+		// ... and rotate if misaligned
 		for (uint8_t i = 0; i < ((address & 3) * 4); i++)
 			prev = ((prev & 1) << 31) | (prev >> 1);
 
@@ -315,6 +316,7 @@ void Limeboy::AGB::ARM7TDMI::arm_ldr_str(struct Pipeline &instr)
 		else
 		{
 			uint32_t value = AGB::bus.read32(address & ~3); // force-align
+			// ... and rotate if misaligned
 			uint16_t amount = ((address & 3) << 3) & 31;
 			value = (value >> amount) | (value << (32 - amount));
 
@@ -813,8 +815,29 @@ void Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh(struct Pipeline &instr)
 
 		if (H) // LDRH, LDRSH
 		{
-			value = AGB::bus.read16(address & ~1); // force-align
-			if (S && (value & 0x8000)) value |= 0xFFFF0000;
+			// Misaligned address case
+			if (address & 1)
+			{
+				if (S)
+				{
+					// treat as LDRSB (ARMv4 only, ARMv5 only force-aligns)
+					value = AGB::bus.read8(address);
+					if (value & 0x80) value |= 0xFFFFFF00;
+				}
+				else
+				{
+					value = AGB::bus.read16(address & ~1); // force-align
+					// ... and rotate (ARMv4 only, ARMv5 does not do this step)
+					value = (value >> 8) | ((value & 0xFF) << 24);
+					if (S && (value & 0x8000)) value |= 0xFFFF0000;
+				}
+			}
+			else
+			{
+				value = AGB::bus.read16(address);
+				if (S && (value & 0x8000)) value |= 0xFFFF0000;
+			}
+
 			register_set(Rd, value);
 		}
 
@@ -874,7 +897,7 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 	};
 	char Rlist_log[64];
 
-	uint32_t Rn_data = register_read(Rn, 0);
+	uint32_t Rn_data = register_read(Rn, 0); // after a register_read, the next scheduled one happens on the next cycle, thus +4
 	uint32_t address = 0;
 	uint32_t address_end = 0;
 
@@ -923,55 +946,44 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 	if (L)
 	{
 		int s_cycles = 0;
-		bool pc_cycles = false;
-		if (S)
+		int n_cycles = 1;
+		uint32_t reg_data;
+
+		for (int i = 0; i < 15; i++)
 		{
-			for (int i = 0; i < 16; i++)
+			if (Rlist[i])
 			{
-				if (Rlist[i])
-				{
-					uint32_t reg_data = AGB::bus.read32(address & ~3); // force-align
-					address += 4;
-					// printf("R%i = %08X\n", i, reg_data);
-
-					if (i == 15)
-					{
-						pc_cycles = true;
-
-						if ((CPSR & SystemMode) != SystemMode && (CPSR & SystemMode) != UserMode)
-							CPSR = register_read(SPSR);
-
-						reg_data &= (CPSR & fT) ? 0xFFFFFFFE : 0xFFFFFFFC; // ARMv4T and above set to 0xFFFFFFFE if T bit is 1, otherwise 0xFFFFFFFC
-						pipeline_needs_flush = true;
-					}
-
+				reg_data = AGB::bus.read32(address & ~3); // force-align
+				if (S)
 					R[i] = reg_data;
-
-					s_cycles++;
-				}
-			}
-		}
-		else
-		{
-			for (int i = 0; i < 16; i++)
-			{
-				if (Rlist[i])
-				{
-					uint32_t reg_data = AGB::bus.read32(address & ~3); // force-align
-					address += 4;
-
-					if (i == 15) {
-						pc_cycles = true;
-						reg_data &= 0xFFFFFFFC; // ARMv5 and above sets to 0xFFFFFFFE, T bit to (reg_data & 1)
-					}
-
+				else
 					register_set(i, reg_data);
+				address += 4;
 
-					s_cycles++;
-				}
+				s_cycles++;
 			}
 		}
-		cycles += S_CYCLE(pc_cycles ? s_cycles + 1 : s_cycles) + N_CYCLE(pc_cycles ? 2 : 1) + I_CYCLE(1);
+
+		if (Rlist[15])
+		{
+			if (S && (CPSR & SystemMode) != SystemMode && (CPSR & SystemMode) != UserMode)
+				CPSR = register_read(SPSR);
+
+			reg_data = AGB::bus.read32(address & ~3); // force-align
+			if (S)
+				reg_data &= (CPSR & fT) ? 0xFFFFFFFE : 0xFFFFFFFC; // ARMv4T and above set to 0xFFFFFFFE if T bit is 1, otherwise 0xFFFFFFFC
+			else
+				reg_data &= 0xFFFFFFFC; // ARMv5 and above sets to 0xFFFFFFFE, T bit to (reg_data & 1)
+
+			R[15] = reg_data;
+			pipeline_needs_flush = true;
+			address += 4;
+
+			n_cycles++;
+			s_cycles+=2;
+		}
+
+		cycles += S_CYCLE(s_cycles) + N_CYCLE(n_cycles) + I_CYCLE(1);
 	}
 
 	// !L = STM
@@ -999,16 +1011,13 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 		// assert false or warn?
 	}
 
-	if (W)
+	if (W && !(L && Rlist[Rn]))
 	{
 		uint32_t adjusted = U ? Rn_data + (set_bits << 2) : Rn_data - (set_bits << 2);
 
-		if (!(Rn == 15 && Rlist[15]))
-		{
-			if (S)
-				R[Rn] = adjusted; // Write to user mode register directly
-			else
-				register_set(Rn, adjusted);
-		}
+		if (S)
+			R[Rn] = adjusted; // Write to user mode register directly
+		else
+			register_set(Rn, adjusted);
 	}
 }
