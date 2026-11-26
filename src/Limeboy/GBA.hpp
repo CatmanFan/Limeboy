@@ -784,7 +784,7 @@ namespace Limeboy
 
 		void reset()
 		{
-			cpu = ARM7TDMI(); // calls cpu.reset()
+			cpu = ARM7TDMI(); // calls cpu.reset() and flushes pipeline
 
 			// Clean volatile memory
 			memset(bus.EWRAM, 0, sizeof(bus.EWRAM));
@@ -807,7 +807,10 @@ namespace Limeboy
 			if (data > 0)
 			{
 				// skip BIOS boot sequence
-				cpu.register_set(ARM7TDMI::PC, 0x08000000);
+				cpu.R[15] = 0x08000000;
+				cpu.R[13] = 0x03007F00;
+				cpu.R13_irq = 0x03007FA0;
+				cpu.R13_svc = 0x03007FE0;
 				bus.IO[0x300] = 0x01; // POSTFLG
 			}
 		}
