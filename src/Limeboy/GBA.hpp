@@ -21,8 +21,6 @@ namespace Limeboy
 			uint32_t R13_abt, R14_abt, SPSR_abt;
 			uint32_t R13_irq, R14_irq, SPSR_irq;
 			uint32_t R13_und, R14_und, SPSR_und;
-			uint32_t CPSR;
-
 			enum A7TDMI_Regs
 			{
 				R0 = 0,
@@ -46,8 +44,9 @@ namespace Limeboy
 				PC,
 				SPSR
 			};
+			uint32_t CPSR;
 
-			enum A7TDMI_CondFlags
+			enum A7TDMI_CpsrFlags
 			{
 				fN = 0x80000000,
 				fZ = 0x40000000,
@@ -55,17 +54,15 @@ namespace Limeboy
 				fV = 0x10000000,
 				fI = 0x00000080,
 				fF = 0x00000040,
-				fT = 0x00000020
-			};
-			enum A7TDMI_ModeFlags
-			{
-				UserMode = 0b10000,
-				FIQMode = 0b10001,
-				IRQMode = 0b10010,
-				SupervisorMode = 0b10011,
-				AbortMode = 0b10111,
-				UndefinedMode = 0b11011,
-				SystemMode = 0b11111,
+				fT = 0x00000020,
+
+				UserMode = 0x00000010,
+				FIQMode = 0x00000011,
+				IRQMode = 0x00000012,
+				SupervisorMode = 0x00000013,
+				AbortMode = 0x00000017,
+				UndefinedMode = 0x0000001B,
+				SystemMode = 0x0000001F
 			};
 
 			void reset()
@@ -235,32 +232,36 @@ namespace Limeboy
 					// Reset
 					default:
 					case 0x00:
-						R13_svc = register_read(R13);
-						R14_svc = R[15];
-						SPSR_svc = CPSR;
-
 						mode = fF | SupervisorMode;
 						pc_vector = 0x0000;
+
+						R14_svc = R[15];
+						SPSR_svc = CPSR;
+						printf("[ARM7TDMI] Reset\n");
 						break;
 
 					// SWI
 					case 0x08:
-						R13_svc = register_read(R13);
+						mode = SupervisorMode;
+						pc_vector = 0x0008;
+
 						R14_svc = R[15] - ((CPSR & fT) ? 2 : 4);
 						SPSR_svc = CPSR;
 
-						mode = SupervisorMode;
-						pc_vector = 0x0008;
+						// AGB::breakpoint = true;
+						printf("[ARM7TDMI] SWI\n");
 						break;
 
 					// IRQ
 					case 0x18:
-						R13_irq = register_read(R13);
+						mode = IRQMode;
+						pc_vector = 0x0018;
+
 						R14_irq = R[15] + 4;
 						SPSR_irq = CPSR;
 
-						mode = IRQMode;
-						pc_vector = 0x0018;
+						// AGB::breakpoint = true;
+						printf("[ARM7TDMI] IRQ\n");
 						break;
 
 					// Undefined Instr.
@@ -319,9 +320,11 @@ namespace Limeboy
 						break;*/
 				}
 
-				CPSR &= ~(fT | SystemMode);
+				// Only change CPSR mode once all banked registers have been swapped
+				CPSR &= ~(fT | 0b1111);
 				CPSR |= (fI | mode);
 				R[15] = pc_vector;
+				pipeline_needs_flush = true;
 			}
 
 			void step()
@@ -764,7 +767,13 @@ namespace Limeboy
 		timers;
 
 		uint32_t *get_video() { return ppu.lcd; }
-		void set_keypad_input(uint16_t bit, bool set) { uint16_t reg = bus.read16(0x04000130); bus.write16(0x04000130, set ? (reg & ~bit) : (reg | bit)); }
+		inline void set_keypad_input(uint16_t bit, bool set)
+		{
+			uint16_t reg = bus.IO[0x130] | (bus.IO[0x131] << 8);
+			reg = set ? (reg & ~bit) : (reg | bit);
+			bus.IO[0x130] = reg & 0xFF;
+			bus.IO[0x131] = reg >> 8;
+		}
 
 		/** Main **/
 		AGB()
@@ -775,8 +784,7 @@ namespace Limeboy
 
 		void reset()
 		{
-			cpu = ARM7TDMI();
-			cpu.reset();
+			cpu = ARM7TDMI(); // calls cpu.reset()
 
 			// Clean volatile memory
 			memset(bus.EWRAM, 0, sizeof(bus.EWRAM));

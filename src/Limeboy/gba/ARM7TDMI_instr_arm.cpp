@@ -223,9 +223,6 @@ void Limeboy::AGB::ARM7TDMI::arm_swi(struct Pipeline &instr)
 	enter_exception(0x08);
 	pipeline_needs_flush = true;
 	cycles += S_CYCLE(2) + N_CYCLE(1);
-
-	AGB::breakpoint = true;
-	printf("Hit SWI breakpoint\n");
 }
 
 void Limeboy::AGB::ARM7TDMI::arm_ldr_str(struct Pipeline &instr)

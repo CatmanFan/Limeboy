@@ -135,12 +135,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_swi(struct Pipeline &instr)
 	CPU_LOG(AGB::must_log, instr.addr, "SWI %02X", instr.halfword & 0xFF);
 
 	enter_exception(0x08);
-
-	cycles += S_CYCLE(2) + N_CYCLE(1);
 	pipeline_needs_flush = true;
-
-	AGB::breakpoint = true;
-	printf("Hit SWI breakpoint\n");
+	cycles += S_CYCLE(2) + N_CYCLE(1);
 }
 
 void Limeboy::AGB::ARM7TDMI::thumb_ldr_relpc(struct Pipeline &instr)
@@ -649,7 +645,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(struct Pipeline &instr)
 
 			uint32_t operand;
 			if (op == 0b0101)
-				operand = R[Rs] + ((CPSR & fC) == fC);
+				operand = R[Rs] + ((CPSR & fC) != 0);
 			else
 				operand = R[Rs];
 			result = R[Rd] + operand;
@@ -669,7 +665,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(struct Pipeline &instr)
 
 			uint32_t operand;
 			if (op == 0b0110)
-				operand = R[Rs] + ((CPSR & fC) != fC);
+				operand = R[Rs] + ((CPSR & fC) == 0);
 			else
 				operand = R[Rs];
 			result = R[Rd] - operand;
