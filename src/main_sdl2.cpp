@@ -10,7 +10,7 @@
 #include "Limeboy/Limeboy.hpp"
 
 #define USE_IMGUI
-// #define AGB_MODE
+#define AGB_MODE
 
 class FPS
 {
@@ -270,8 +270,8 @@ int main(int argc, char** argv)
 						gba.set_keypad_input(0x020, e.key.keysym.sym == SDLK_LEFT && e.key.state == SDL_PRESSED);
 						gba.set_keypad_input(0x040, e.key.keysym.sym == SDLK_UP && e.key.state == SDL_PRESSED);
 						gba.set_keypad_input(0x080, e.key.keysym.sym == SDLK_DOWN && e.key.state == SDL_PRESSED);
-						gba.set_keypad_input(0x100, e.key.keysym.sym == SDLK_s && e.key.state == SDL_PRESSED);
-						gba.set_keypad_input(0x200, e.key.keysym.sym == SDLK_d && e.key.state == SDL_PRESSED);
+						gba.set_keypad_input(0x100, e.key.keysym.sym == SDLK_d && e.key.state == SDL_PRESSED);
+						gba.set_keypad_input(0x200, e.key.keysym.sym == SDLK_s && e.key.state == SDL_PRESSED);
 					#else // DMG/CGB_MODE
 						gameboy.b_a			= e.key.keysym.sym == SDLK_x && e.key.state == SDL_PRESSED;
 						gameboy.b_b			= e.key.keysym.sym == SDLK_c && e.key.state == SDL_PRESSED;
@@ -351,15 +351,49 @@ int main(int argc, char** argv)
 					// mem_editor.DrawWindow("Memory Editor (VRAM)", gba.bus.VRAM, 0x18000);
 					mem_editor.DrawWindow("Memory Editor (IO)", gba.bus.IO, 0x3FE);
 
-					ImGui::Text("R0:   %08X   R1:  %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R0), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R1));
-					ImGui::Text("R2:   %08X   R3:  %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R2), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R3));
-					ImGui::Text("R4:   %08X   R5:  %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R4), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R5));
-					ImGui::Text("R6:   %08X   R7:  %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R6), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R7));
-					ImGui::Text("R8:   %08X   R9:  %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R8), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R9));
-					ImGui::Text("R10:  %08X   R11: %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R10), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R11));
-					ImGui::Text("R12:  %08X   SP:  %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R12), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R13));
-					ImGui::Text("LR:   %08X   PC:  %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R14), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R15));
-					ImGui::Text("CPSR: %08X", gba.cpu.CPSR);
+					ImGui::Text("R0:   %08X   R1:   %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R0), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R1));
+					ImGui::Text("R2:   %08X   R3:   %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R2), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R3));
+					ImGui::Text("R4:   %08X   R5:   %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R4), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R5));
+					ImGui::Text("R6:   %08X   R7:   %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R6), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R7));
+					ImGui::Text("R8:   %08X   R9:   %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R8), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R9));
+					ImGui::Text("R10:  %08X   R11:  %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R10), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R11));
+					ImGui::Text("R12:  %08X   SP:   %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R12), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R13));
+					ImGui::Text("LR:   %08X   PC:   %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R14), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R15));
+					switch (gba.cpu.CPSR & Limeboy::AGB::ARM7TDMI::A7TDMI_CpsrFlags::SystemMode)
+					{
+						default:
+							ImGui::Text("CPSR: %08X   SPSR: -", gba.cpu.CPSR);
+							ImGui::Text("??? mode");
+							break;
+						case Limeboy::AGB::ARM7TDMI::A7TDMI_CpsrFlags::UserMode:
+							ImGui::Text("CPSR: %08X   SPSR: -", gba.cpu.CPSR);
+							ImGui::Text("User mode");
+							break;
+						case Limeboy::AGB::ARM7TDMI::A7TDMI_CpsrFlags::FIQMode:
+							ImGui::Text("CPSR: %08X   SPSR: %08X", gba.cpu.CPSR, gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::SPSR));
+							ImGui::Text("FIQ mode");
+							break;
+						case Limeboy::AGB::ARM7TDMI::A7TDMI_CpsrFlags::IRQMode:
+							ImGui::Text("CPSR: %08X   SPSR: %08X", gba.cpu.CPSR, gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::SPSR));
+							ImGui::Text("IRQ mode");
+							break;
+						case Limeboy::AGB::ARM7TDMI::A7TDMI_CpsrFlags::SupervisorMode:
+							ImGui::Text("CPSR: %08X   SPSR: %08X", gba.cpu.CPSR, gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::SPSR));
+							ImGui::Text("Supervisor mode");
+							break;
+						case Limeboy::AGB::ARM7TDMI::A7TDMI_CpsrFlags::AbortMode:
+							ImGui::Text("CPSR: %08X   SPSR: %08X", gba.cpu.CPSR, gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::SPSR));
+							ImGui::Text("Abort mode");
+							break;
+						case Limeboy::AGB::ARM7TDMI::A7TDMI_CpsrFlags::UndefinedMode:
+							ImGui::Text("CPSR: %08X   SPSR: %08X", gba.cpu.CPSR, gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::SPSR));
+							ImGui::Text("Undefined mode");
+							break;
+						case Limeboy::AGB::ARM7TDMI::A7TDMI_CpsrFlags::SystemMode:
+							ImGui::Text("CPSR: %08X   SPSR: -", gba.cpu.CPSR);
+							ImGui::Text("System mode");
+							break;
+					}
 
 					ImGui::Separator();
 				#else // DMG/CGB_MODE
