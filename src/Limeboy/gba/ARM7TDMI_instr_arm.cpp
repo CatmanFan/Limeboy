@@ -374,13 +374,15 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 	else
 	{
 		uint8_t Rm = instr.word & 0xF;
+		uint8_t Rs = 0;
 		uint8_t amount;
 		if (R) {
-			amount = register_read(instr.word >> 8 & 0xF) & 0xFF; // bottom byte of Rs
+			Rs = instr.word >> 8 & 0xF;
+			amount = register_read(Rs) & 0xFF; // bottom byte of Rs
 			pc_increment += 4;
 		}
 		else
-			amount = instr.word >> 7 & 0b11111; // 5-bit unsigned integer (max: 32)
+			amount = instr.word >> 7 & 0b11111; // 5-bit unsigned integer (max: 31)
 
 		operand2 = register_read(Rm, pc_increment);
 
@@ -403,6 +405,10 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 					carry_out = operand2 & (1 << (32 - amount));
 					operand2 <<= amount;
 				}
+				if (R)
+					sprintf(operand_log, "R%d LSL R%d", Rm, Rs);
+				else
+					sprintf(operand_log, "R%d LSL %d", Rm, amount);
 				break;
 
 			// Logical shift right
@@ -422,6 +428,10 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 					carry_out = operand2 & (1 << (amount - 1));
 					operand2 >>= amount;
 				}
+				if (R)
+					sprintf(operand_log, "R%d LSR R%d", Rm, Rs);
+				else
+					sprintf(operand_log, "R%d LSR %d", Rm, amount);
 				break;
 
 			// Arithmetic shift right
@@ -438,13 +448,18 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 						operand2 = (operand2 >> 1) | (operand2 & 0x80000000);
 					}
 				}
+				if (R)
+					sprintf(operand_log, "R%d ASR R%d", Rm, Rs);
+				else
+					sprintf(operand_log, "R%d ASR %d", Rm, amount);
 				break;
 
 			// Rotate right (by imm)
 			case 0b11'0'0000:
 				if (R)
 				{
-					uint16_t Rs = register_read(instr.word >> 8 & 0xF) & 0xFFFF; // bottom half-word of Rs
+					sprintf(operand_log, "R%d ROR R%d", Rm, Rs);
+					Rs = register_read(instr.word >> 8 & 0xF) & 0xFFFF; // bottom half-word of Rs
 					if (Rs != 0)
 					{
 						if (amount == 0) {
@@ -461,14 +476,15 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 						// Rotate right by extend (RRX)
 						carry_out = operand2 & 1;
 						operand2 = (operand2 >> 1) | ((CPSR & fC) ? 0x80000000 : 0);
+						sprintf(operand_log, "R%d RRX 1", Rm);
 					} else {
 						carry_out = operand2 & (1 << (amount - 1));
 						operand2 = (operand2 >> amount) | (operand2 << (32 - amount));
+						sprintf(operand_log, "R%d ROR %d", Rm, amount);
 					}
 				}
 				break;
 		}
-		sprintf(operand_log, "R%d", Rm);
 
 		cycles += I_CYCLE(1);
 	}
@@ -545,19 +561,24 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 			CPU_LOG(AGB::must_log, instr.addr, "%s%s%s R%d,R%d,%s", op == 0b1011 ? "CMN" : op == 0b0101 ? "ADC" : "ADD", ARM_COND_NAME, S ? "S" : "", Rd, Rn, operand_log);
 			{
 				uint32_t operand1 = register_read(Rn, pc_increment);
-				uint32_t operand2_combined;
+				uint32_t result = operand1;
+				uint64_t result_64 = operand1;
+
+				result += operand2;
+				result_64 += (uint64_t)operand2;
 				if (op == 0b0101)
-					operand2_combined = operand2 + ((CPSR & fC) != 0);
-				else
-					operand2_combined = operand2;
-				uint32_t result = operand1 + operand2_combined;
+				{
+					bool carry = (CPSR & fC) == fC;
+					result += carry;
+					result_64 += carry;
+				}
 
 				if (op == 0b1011)
 				{
 					CPSR_FLAG(fN, result & 0x80000000)
 					CPSR_FLAG(fZ, result == 0)
-					CPSR_FLAG(fC, ((uint64_t)operand1 + (uint64_t)operand2_combined) > 0xFFFFFFFF)
-					CPSR_FLAG(fV, (operand1 & 0x80000000) == (operand2_combined & 0x80000000) && (operand2_combined & 0x80000000) != (result & 0x80000000))
+					CPSR_FLAG(fC, result_64 & 0xFFFFFFFF00000000)
+					CPSR_FLAG(fV, (operand1 & 0x80000000) == (operand2 & 0x80000000) && (operand2 & 0x80000000) != (result & 0x80000000))
 				}
 				else
 				{
@@ -569,8 +590,8 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 						else {
 							CPSR_FLAG(fN, result & 0x80000000)
 							CPSR_FLAG(fZ, result == 0)
-							CPSR_FLAG(fC, ((uint64_t)operand1 + (uint64_t)operand2_combined) > 0xFFFFFFFF)
-							CPSR_FLAG(fV, (operand1 & 0x80000000) == (operand2_combined & 0x80000000) && (operand2_combined & 0x80000000) != (result & 0x80000000))
+							CPSR_FLAG(fC, result_64 & 0xFFFFFFFF00000000)
+							CPSR_FLAG(fV, (operand1 & 0x80000000) == (operand2 & 0x80000000) && (operand2 & 0x80000000) != (result & 0x80000000))
 						}
 					}
 				}
@@ -586,37 +607,31 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 													 ARM_COND_NAME, S ? "S" : "", Rd, Rn, operand_log);
 			{
 				uint32_t operand1;
-				uint32_t operand2_combined;
-				uint32_t result;
-				switch (op)
-				{
-					default:
-					case 0b0010: // SUB
-					case 0b1010: // CMP
-						operand1 = register_read(Rn, pc_increment);
-						operand2_combined = operand2;
-						break;
-					case 0b0011: // RSB
-						operand1 = operand2;
-						operand2_combined = register_read(Rn, pc_increment);
-						break;
-					case 0b0110: // SBC
-						operand1 = register_read(Rn, pc_increment);
-						operand2_combined = operand2 + ((CPSR & fC) != fC);
-						break;
-					case 0b0111: // RSC
-						operand1 = operand2;
-						operand2_combined = register_read(Rn, pc_increment) + ((CPSR & fC) != fC);
-						break;
+				if (op == 0b0011 || op == 0b0111) {
+					operand1 = operand2;
+					operand2 = register_read(Rn, pc_increment);
 				}
-				result = operand1 - operand2_combined;
+				else
+					operand1 = register_read(Rn, pc_increment);
+
+				uint32_t result = operand1;
+				uint64_t result_64 = operand1;
+
+				result -= operand2;
+				result_64 -= (uint64_t)operand2;
+				if (op == 0b0110 || op == 0b0111)
+				{
+					bool carry = (CPSR & fC) == 0;
+					result -= carry;
+					result_64 -= carry;
+				}
 
 				if (op == 0b1010)
 				{
 					CPSR_FLAG(fN, result & 0x80000000)
 					CPSR_FLAG(fZ, result == 0)
-					CPSR_FLAG(fC, operand1 >= operand2_combined)
-					CPSR_FLAG(fV, (operand1 & 0x80000000) != (operand2_combined & 0x80000000) && (operand1 & 0x80000000) != (result & 0x80000000))
+					CPSR_FLAG(fC, !(result_64 & 0xFFFFFFFF00000000))
+					CPSR_FLAG(fV, (operand1 & 0x80000000) != (operand2 & 0x80000000) && (operand1 & 0x80000000) != (result & 0x80000000))
 				}
 				else
 				{
@@ -628,8 +643,8 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 						else {
 							CPSR_FLAG(fN, result & 0x80000000)
 							CPSR_FLAG(fZ, result == 0)
-							CPSR_FLAG(fC, operand1 >= operand2_combined)
-							CPSR_FLAG(fV, (operand1 & 0x80000000) != (operand2_combined & 0x80000000) && (operand1 & 0x80000000) != (result & 0x80000000))
+							CPSR_FLAG(fC, !(result_64 & 0xFFFFFFFF00000000))
+							CPSR_FLAG(fV, (operand1 & 0x80000000) != (operand2 & 0x80000000) && (operand1 & 0x80000000) != (result & 0x80000000))
 						}
 					}
 				}
