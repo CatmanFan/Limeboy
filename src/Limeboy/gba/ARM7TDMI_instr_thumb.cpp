@@ -222,7 +222,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_mov_cmp_add_sub(struct Pipeline &instr)
 				uint32_t result = R[Rd] - value;
 				CPSR_FLAG(fN, result & 0x80000000)
 				CPSR_FLAG(fZ, result == 0)
-				CPSR_FLAG(fC, ((int64_t)R[Rd] - (int64_t)value) >= 0)
+				CPSR_FLAG(fC, R[Rd] >= value)
 				CPSR_FLAG(fV, (R[Rd] & 0x80000000) != (value & 0x80000000) && (R[Rd] & 0x80000000) != (result & 0x80000000))
 				if (op == 3)
 					R[Rd] = result;
@@ -359,7 +359,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_add_sub(struct Pipeline &instr)
 	{
 		CPU_LOG(AGB::must_log, instr.addr, "SUB R%d,R%d,%s", Rd, Rs, operand_log);
 		uint32_t result = R[Rs] - operand;
-		CPSR_FLAG(fC, ((int64_t)R[Rs] - (int64_t)operand) >= 0)
+		CPSR_FLAG(fC, R[Rs] >= operand)
 		CPSR_FLAG(fV, (R[Rs] & 0x80000000) != (operand & 0x80000000) && (R[Rs] & 0x80000000) != (result & 0x80000000))
 		R[Rd] = result;
 	}
@@ -645,7 +645,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(struct Pipeline &instr)
 
 			uint32_t operand;
 			if (op == 0b0101)
-				operand = R[Rs] + ((CPSR & fC) != 0);
+				operand = R[Rs] + ((CPSR & fC) == fC);
 			else
 				operand = R[Rs];
 			result = R[Rd] + operand;
@@ -665,14 +665,14 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(struct Pipeline &instr)
 
 			uint32_t operand;
 			if (op == 0b0110)
-				operand = R[Rs] + ((CPSR & fC) == 0);
+				operand = R[Rs] + ((CPSR & fC) != fC);
 			else
 				operand = R[Rs];
 			result = R[Rd] - operand;
 
 			CPSR_FLAG(fN, result & 0x80000000)
 			CPSR_FLAG(fZ, result == 0)
-			CPSR_FLAG(fC, ((int64_t)R[Rd] - (int64_t)operand) >= 0)
+			CPSR_FLAG(fC, R[Rd] >= operand)
 			CPSR_FLAG(fV, (R[Rd] & 0x80000000) != (operand & 0x80000000) && (R[Rd] & 0x80000000) != (result & 0x80000000))
 			if (op != 0b1010) R[Rd] = result;
 			break;
@@ -684,7 +684,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(struct Pipeline &instr)
 			result = 0 - R[Rs];
 			CPSR_FLAG(fN, result & 0x80000000)
 			CPSR_FLAG(fZ, result == 0)
-			CPSR_FLAG(fC, ((int64_t)R[Rd] - (int64_t)R[Rs]) >= 0)
+			CPSR_FLAG(fC, R[Rd] >= R[Rs])
 			CPSR_FLAG(fV, (R[Rd] & 0x80000000) != (R[Rs] & 0x80000000) && (R[Rd] & 0x80000000) != (result & 0x80000000))
 			R[Rd] = result;
 			break;
@@ -852,7 +852,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_add_cmp_mov_hi(struct Pipeline &instr)
 
 			CPSR_FLAG(fN, result & 0x80000000)
 			CPSR_FLAG(fZ, result == 0)
-			CPSR_FLAG(fC, ((int64_t)operand1 - (int64_t)operand2) >= 0)
+			CPSR_FLAG(fC, operand1 >= operand2)
 			CPSR_FLAG(fV, (operand1 & 0x80000000) != (operand2 & 0x80000000) && (operand1 & 0x80000000) != (result & 0x80000000))
 
 			cycles += S_CYCLE(1);
