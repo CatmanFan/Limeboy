@@ -21,6 +21,8 @@ namespace Limeboy
 			uint32_t R13_abt, R14_abt, SPSR_abt;
 			uint32_t R13_irq, R14_irq, SPSR_irq;
 			uint32_t R13_und, R14_und, SPSR_und;
+			uint32_t CPSR;
+
 			enum A7TDMI_Regs
 			{
 				R0 = 0,
@@ -44,7 +46,6 @@ namespace Limeboy
 				PC,
 				SPSR
 			};
-			uint32_t CPSR;
 
 			enum A7TDMI_CpsrFlags
 			{
@@ -65,16 +66,19 @@ namespace Limeboy
 				SystemMode = 0x0000001F
 			};
 
-			void reset()
+			enum A7TDMI_Exceptions
 			{
-				enter_exception(0x00);
-				flush_pipeline();
-			}
+				ExceptionReset,
+				ExceptionUndefinedInstr,
+				ExceptionSWI,
+				ExceptionPrefetchAbort,
+				ExceptionDataAbort,
+				Exception26bitExceed,
+				ExceptionIRQ,
+				ExceptionFIQ
+			};
 
-			uint32_t register_read(int index, int pc_offset = 0);
-			void register_set(int index, uint32_t value);
-
-			ARM7TDMI()
+			void reset()
 			{
 				R[0] = 0;
 				R[1] = 0;
@@ -92,7 +96,16 @@ namespace Limeboy
 				R[13] = 0;
 				R[14] = 0;
 				R[15] = 0;
+				CPSR = 0;
 
+				call_exception(ExceptionReset);
+			}
+
+			uint32_t register_read(int index, int pc_offset = 0);
+			void register_set(int index, uint32_t value);
+
+			ARM7TDMI()
+			{
 				R8_fiq = R9_fiq = R10_fiq = R11_fiq =
 				R12_fiq = R13_fiq = R14_fiq = SPSR_fiq = 0;
 
@@ -101,7 +114,6 @@ namespace Limeboy
 				R13_irq = R14_irq = SPSR_irq = 0;
 				R13_und = R14_und = SPSR_und = 0;
 
-				CPSR = 0;
 				reset();
 			}
 
@@ -222,125 +234,70 @@ namespace Limeboy
 				pipelines[2] = { 0 };
 			}
 
-			inline void enter_exception(uint8_t vector)
+			void call_exception(enum A7TDMI_Exceptions type)
 			{
-				uint32_t mode = 0;
-				uint32_t pc_vector = 0;
-
-				switch (vector)
+				switch (type)
 				{
-					// Reset
 					default:
-					case 0x00:
-						mode = fF | SupervisorMode;
-						pc_vector = 0x0000;
+						assert(0 && "[ARM7TDMI] Attempted to call undefined exception");
+						return;
 
+					case ExceptionReset:
 						R14_svc = R[15];
 						SPSR_svc = CPSR;
-						printf("[ARM7TDMI] Reset\n");
+
+						CPSR |= fF;
+						CPSR |= fI;
+						CPSR &= ~fT;
+						CPSR &= ~0b11111;
+						CPSR |= SupervisorMode;
+
+						R[15] = 0x0000'0000;
+						pipeline_needs_flush = true;
 						break;
 
-					// SWI
-					case 0x08:
-						mode = SupervisorMode;
-						pc_vector = 0x0008;
-
-						R14_svc = R[15] - ((CPSR & fT) ? 2 : 4);
+					case ExceptionSWI:
+						R14_svc = R[15] - (CPSR & fT ? 2 : 4);
 						SPSR_svc = CPSR;
 
-						// AGB::breakpoint = true;
-						printf("[ARM7TDMI] SWI\n");
+						CPSR |= fI;
+						CPSR &= ~fT;
+						CPSR &= ~0b11111;
+						CPSR |= SupervisorMode;
+
+						R[15] = 0x0000'0008;
+						pipeline_needs_flush = true;
 						break;
 
-					// IRQ
-					case 0x18:
-						mode = IRQMode;
-						pc_vector = 0x0018;
-
+					case ExceptionIRQ:
 						R14_irq = R[15] + 4;
 						SPSR_irq = CPSR;
 
-						// AGB::breakpoint = true;
-						printf("[ARM7TDMI] IRQ\n");
+						CPSR |= fI;
+						CPSR &= ~fT;
+						CPSR &= ~0b11111;
+						CPSR |= IRQMode;
+
+						R[15] = 0x0000'0018;
+						pipeline_needs_flush = true;
 						break;
-
-					// Undefined Instr.
-					/*case 0x04:
-						mode = UndefinedMode;
-						R13_und = register_read(R13);
-						R14_und = R[15];
-						SPSR_und = CPSR;
-
-						pc_vector = 0x0004;
-						break;
-
-					// Prefetch Abort
-					case 0x0C:
-						mode = AbortMode;
-						R13_abt = register_read(R13);
-						R14_abt = R[15];
-						SPSR_abt = CPSR;
-
-						pc_vector = 0x000C;
-						break;
-
-					// Data Abort
-					case 0x10:
-						mode = AbortMode;
-						R13_abt = register_read(R13);
-						R14_abt = R[15];
-						SPSR_abt = CPSR;
-
-						pc_vector = 0x0010;
-						break;
-
-					// 26-bit Exceeded
-					case 0x14:
-						mode = SupervisorMode;
-						R13_svc = register_read(R13);
-						R14_svc = R[15];
-						SPSR_svc = CPSR;
-
-						pc_vector = 0x0014;
-						break;
-
-					// FIQ
-					case 0x1C:
-						mode = fF | FIQMode;
-						R8_fiq = register_read(R8);
-						R9_fiq = register_read(R9);
-						R10_fiq = register_read(R10);
-						R11_fiq = register_read(R11);
-						R12_fiq = register_read(R12);
-						R13_fiq = register_read(R13);
-						R14_fiq = R[15];
-						SPSR_fiq = CPSR;
-
-						pc_vector = 0x001C;
-						break;*/
 				}
-
-				// Only change CPSR mode once all banked registers have been swapped
-				CPSR &= ~(fT | 0b1111);
-				CPSR |= (fI | mode);
-				R[15] = pc_vector;
-				pipeline_needs_flush = true;
 			}
 
 			void step()
 			{
 				if (cycles && cycles--) return;
 
-				execute(); // stage 3
-				fetch(); // stage 1
-				decode(); // stage 2
+				// Execute the three stages of the pipeline
+				execute();
+				fetch();
+				decode();
 
 				// Service IRQ
-				uint16_t IME = AGB::bus.IO[0x208] | (AGB::bus.IO[0x209] << 8);
-				uint16_t IF = AGB::bus.IO[0x202] | (AGB::bus.IO[0x203] << 8);
-				uint16_t IE = AGB::bus.IO[0x200] | (AGB::bus.IO[0x201] << 8);
-				if ((IME & 1) != 0 && (IE & IF) != 0 && (CPSR & fI) == 0)
-					cpu.enter_exception(0x18);
+				uint16_t IE = (AGB::bus.IO[0x201] << 8) | AGB::bus.IO[0x200];
+				uint16_t IF = (AGB::bus.IO[0x203] << 8) | AGB::bus.IO[0x202];
+				if ((AGB::bus.IO[0x208] & 1) && (CPSR & fI) == 0 && (IF & IE) != 0)
+					cpu.call_exception(ExceptionIRQ);
 
 				if (pipeline_needs_flush)
 					flush_pipeline();
@@ -402,8 +359,8 @@ namespace Limeboy
 
 			static inline void request_interrupt(uint16_t flag)
 			{
-				IO[0x202] |= flag & 0xFF;
-				IO[0x203] |= flag >> 8;
+				IO[0x202] |= (flag & 0xFF);
+				IO[0x203] |= (flag >> 8);
 			}
 
 			static void dma_call(int num);

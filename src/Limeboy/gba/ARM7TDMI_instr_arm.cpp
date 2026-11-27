@@ -209,7 +209,7 @@ void Limeboy::AGB::ARM7TDMI::arm_swp(struct Pipeline &instr)
 		for (uint8_t i = 0; i < ((address & 3) * 4); i++)
 			prev = ((prev & 1) << 31) | (prev >> 1);
 
-		AGB::bus.write32(address, register_read(Rm));
+		AGB::bus.write32(address & ~3, register_read(Rm)); // force-align
 		register_set(Rd, prev);
 	}
 
@@ -220,8 +220,7 @@ void Limeboy::AGB::ARM7TDMI::arm_swi(struct Pipeline &instr)
 {
 	CPU_LOG(AGB::must_log, instr.addr, "SWI%s %06X", ARM_COND_NAME, instr.word & 0xFFFFFF);
 
-	enter_exception(0x08);
-	pipeline_needs_flush = true;
+	call_exception(ExceptionSWI);
 	cycles += S_CYCLE(2) + N_CYCLE(1);
 }
 
@@ -515,7 +514,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 					if (S)
 					{
 						if (Rd == R15)
-							CPSR = register_read(SPSR) | 0x10;
+							CPSR = register_read(SPSR);
 						else {
 							CPSR_FLAG(fN, result & 0x80000000)
 							CPSR_FLAG(fZ, result == 0)
@@ -544,7 +543,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 					if (S)
 					{
 						if (Rd == R15)
-							CPSR = register_read(SPSR) | 0x10;
+							CPSR = register_read(SPSR);
 						else {
 							CPSR_FLAG(fN, result & 0x80000000)
 							CPSR_FLAG(fZ, result == 0)
@@ -571,6 +570,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 					bool carry = (CPSR & fC) == fC;
 					result += carry;
 					result_64 += carry;
+					operand2 += carry;
 				}
 
 				if (op == 0b1011)
@@ -586,7 +586,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 					if (S)
 					{
 						if (Rd == R15)
-							CPSR = register_read(SPSR) | 0x10;
+							CPSR = register_read(SPSR);
 						else {
 							CPSR_FLAG(fN, result & 0x80000000)
 							CPSR_FLAG(fZ, result == 0)
@@ -624,6 +624,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 					bool carry = (CPSR & fC) == 0;
 					result -= carry;
 					result_64 -= carry;
+					operand2 += carry;
 				}
 
 				if (op == 0b1010)
@@ -639,7 +640,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 					if (S)
 					{
 						if (Rd == R15)
-							CPSR = register_read(SPSR) | 0x10;
+							CPSR = register_read(SPSR);
 						else {
 							CPSR_FLAG(fN, result & 0x80000000)
 							CPSR_FLAG(fZ, result == 0)
@@ -660,7 +661,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 				if (S)
 				{
 					if (Rd == R15)
-						CPSR = register_read(SPSR) | 0x10;
+						CPSR = register_read(SPSR);
 					else if (Rd != R15) {
 						CPSR_FLAG(fN, result & 0x80000000)
 						CPSR_FLAG(fZ, result == 0)
@@ -678,7 +679,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 				if (S)
 				{
 					if (Rd == R15)
-						CPSR = register_read(SPSR) | 0x10;
+						CPSR = register_read(SPSR);
 					else if (Rd != R15) {
 						CPSR_FLAG(fN, operand2 & 0x80000000)
 						CPSR_FLAG(fZ, operand2 == 0)
@@ -697,7 +698,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 				if (S)
 				{
 					if (Rd == R15)
-						CPSR = register_read(SPSR) | 0x10;
+						CPSR = register_read(SPSR);
 					else if (Rd != R15) {
 						CPSR_FLAG(fN, result & 0x80000000)
 						CPSR_FLAG(fZ, result == 0)
@@ -716,7 +717,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 				if (S)
 				{
 					if (Rd == R15)
-						CPSR = register_read(SPSR) | 0x10;
+						CPSR = register_read(SPSR);
 					else if (Rd != R15) {
 						CPSR_FLAG(fN, result & 0x80000000)
 						CPSR_FLAG(fZ, result == 0)
@@ -985,7 +986,7 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 				if (i == 15)
 				{
 					if (S)
-						CPSR = register_read(SPSR) | 0x10;
+						CPSR = register_read(SPSR);
 
 					register_set(R15, AGB::bus.read32(address & ~3)); // force-align
 					address += 4;

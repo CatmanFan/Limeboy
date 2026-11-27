@@ -134,8 +134,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_swi(struct Pipeline &instr)
 {
 	CPU_LOG(AGB::must_log, instr.addr, "SWI %02X", instr.halfword & 0xFF);
 
-	enter_exception(0x08);
-	pipeline_needs_flush = true;
+	call_exception(ExceptionSWI);
 	cycles += S_CYCLE(2) + N_CYCLE(1);
 }
 
@@ -643,19 +642,21 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(struct Pipeline &instr)
 		{
 			CPU_LOG(AGB::must_log, instr.addr, "%s R%d,R%d", op == 0b0101 ? "ADC" : "CMN", Rd, Rs);
 
-			result = R[Rd] + R[Rs];
-			uint64_t result_64 = (uint64_t)R[Rd] + (uint64_t)R[Rs];
+			uint32_t operand = R[Rs];
+			result = R[Rd] + operand;
+			uint64_t result_64 = (uint64_t)R[Rd] + (uint64_t)operand;
 			if (op == 0b0101)
 			{
 				bool carry = (CPSR & fC) == fC;
 				result += carry;
 				result_64 += carry;
+				operand += carry;
 			}
 
 			CPSR_FLAG(fN, result & 0x80000000)
 			CPSR_FLAG(fZ, result == 0)
 			CPSR_FLAG(fC, result_64 & 0xFFFFFFFF00000000)
-			CPSR_FLAG(fV, (R[Rd] & 0x80000000) == (R[Rs] & 0x80000000) && (R[Rs] & 0x80000000) != (result & 0x80000000))
+			CPSR_FLAG(fV, (R[Rd] & 0x80000000) == (operand & 0x80000000) && (operand & 0x80000000) != (result & 0x80000000))
 			if (op != 0b1011) R[Rd] = result;
 			break;
 		}
@@ -665,19 +666,21 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(struct Pipeline &instr)
 		{
 			CPU_LOG(AGB::must_log, instr.addr, "%s R%d,R%d", op == 0b0110 ? "SBC" : "CMP", Rd, Rs);
 
-			result = R[Rd] - R[Rs];
-			uint64_t result_64 = (uint64_t)R[Rd] - (uint64_t)R[Rs];
+			uint32_t operand = R[Rs];
+			result = R[Rd] - operand;
+			uint64_t result_64 = (uint64_t)R[Rd] - (uint64_t)operand;
 			if (op == 0b0110)
 			{
 				bool carry = (CPSR & fC) != fC;
 				result -= carry;
 				result_64 -= carry;
+				operand += carry;
 			}
 
 			CPSR_FLAG(fN, result & 0x80000000)
 			CPSR_FLAG(fZ, result == 0)
 			CPSR_FLAG(fC, !(result_64 & 0xFFFFFFFF00000000))
-			CPSR_FLAG(fV, (R[Rd] & 0x80000000) != (R[Rs] & 0x80000000) && (R[Rd] & 0x80000000) != (result & 0x80000000))
+			CPSR_FLAG(fV, (R[Rd] & 0x80000000) != (operand & 0x80000000) && (R[Rd] & 0x80000000) != (result & 0x80000000))
 			if (op != 0b1010) R[Rd] = result;
 			break;
 		}
