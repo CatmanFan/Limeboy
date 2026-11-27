@@ -44,14 +44,13 @@ static void CPU_LOG(const bool must_log, const uint32_t pc, const char* fmt, ...
 void Limeboy::AGB::ARM7TDMI::arm_bx(struct Pipeline &instr)
 {
 	uint8_t Rm = instr.word & 0xF;
-
 	CPU_LOG(AGB::must_log, instr.addr, "BX%s %08X", ARM_COND_NAME, register_read(Rm));
-	R[15] = register_read(Rm);
-	CPSR_FLAG(fT, R[15] & 1)
-	R[15] &= 0xFFFFFFFE;
+
+	uint32_t addr = register_read(Rm);
+	if (addr & 1) CPSR |= fT;
+	register_set(R15, addr);
 
 	cycles += S_CYCLE(2) + N_CYCLE(1);
-	pipeline_needs_flush = true;
 }
 
 void Limeboy::AGB::ARM7TDMI::arm_b_bl(struct Pipeline &instr)
@@ -63,10 +62,10 @@ void Limeboy::AGB::ARM7TDMI::arm_b_bl(struct Pipeline &instr)
 		register_set(R14, instr.addr + 4);
 
 	// Mask and sign-extend
-	uint32_t offset = (instr.word & 0xFFFFFF) << 2;
-	if (offset & 0b00000010'00000000'00000000'00000000) offset |= 0b11111100'00000000'00000000'00000000;
-	R[15] += static_cast<int32_t>(offset);
-	pipeline_needs_flush = true;
+	uint32_t offset = instr.word & 0xFFFFFF;
+	if (offset & 0x00800000)
+		offset |= 0xFF000000;
+	register_set(R15, R[15] + static_cast<int32_t>(offset * 4));
 
 	cycles += S_CYCLE(2) + N_CYCLE(1);
 }
@@ -315,13 +314,7 @@ void Limeboy::AGB::ARM7TDMI::arm_ldr_str(struct Pipeline &instr)
 			// ... and rotate if misaligned
 			uint16_t amount = ((address & 3) << 3) & 31;
 			value = (value >> amount) | (value << (32 - amount));
-
-			if (Rd == R15) {
-				// ARMv4 behaviour
-				R[15] = value & ~3;
-				pipeline_needs_flush = true;
-			} else
-				register_set(Rd, value);
+			register_set(Rd, value);
 		}
 
 		cycles += S_CYCLE(Rd == R15 ? 2 : 1) + N_CYCLE(Rd == R15 ? 2 : 1) + I_CYCLE(1);

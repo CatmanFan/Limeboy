@@ -370,7 +370,7 @@ namespace Limeboy
 			static uint16_t read16(uint32_t addr, bool update_reg = true);
 			static uint32_t read32(uint32_t addr, bool update_reg = true);
 
-			static void update_io(uint32_t addr, uint16_t value);
+			static void update_io(uint32_t addr);
 			static void write8(uint32_t addr, uint8_t value, bool update_reg = true);
 			static void write16(uint32_t addr, uint16_t value, bool update_reg = true);
 			static void write32(uint32_t addr, uint32_t value, bool update_reg = true);
@@ -681,10 +681,10 @@ namespace Limeboy
 					overflowed[i] = true;
 
 					if (irq[i])
-						AGB::bus.request_interrupt(i == 3 ? 0x40
-												 : i == 2 ? 0x20
-												 : i == 1 ? 0x10
-												 : 0x08);
+						AGB::bus.request_interrupt(i == 3 ? 0x0040
+												 : i == 2 ? 0x0020
+												 : i == 1 ? 0x0010
+												 : 0x0008);
 				}
 				else
 					counter[i]++;

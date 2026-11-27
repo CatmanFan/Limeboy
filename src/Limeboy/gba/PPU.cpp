@@ -126,7 +126,7 @@ void Limeboy::AGB::PPU::step()
 
 		// Trigger HBlank IRQ if it is enabled
 		if (DISPSTAT & 0b010000)
-			AGB::bus.request_interrupt(0x02);
+			AGB::bus.request_interrupt(0x0002);
 
 		// Send DMA calls
 		if (AGB::bus.DMA[0].timing_mode == 2)
@@ -162,7 +162,7 @@ void Limeboy::AGB::PPU::step()
 
 			// Trigger VBlank IRQ if it is enabled
 			if (DISPSTAT & 0b001000)
-				AGB::bus.request_interrupt(0x01);
+				AGB::bus.request_interrupt(0x0001);
 
 			// Send DMA calls
 			if (AGB::bus.DMA[0].timing_mode == 1)
@@ -201,7 +201,7 @@ void Limeboy::AGB::PPU::step()
 			// Trigger LYC IRQ if it is enabled, and likewise set VCount Triggered Status bit.
 			if (DISPSTAT & 0b100000)
 			{
-				AGB::bus.request_interrupt(0x04);
+				AGB::bus.request_interrupt(0x0004);
 				DISPSTAT |= 0b100;
 			}
 		}

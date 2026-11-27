@@ -263,8 +263,10 @@ uint32_t Limeboy::AGB::MemBus::read32(uint32_t addr, bool update_reg)
 	}
 }
 
-void Limeboy::AGB::MemBus::update_io(uint32_t addr, uint16_t value)
+void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 {
+	const uint16_t value = (IO[addr+1] << 8) | IO[addr];
+
 	switch (addr)
 	{
 		default:
@@ -480,8 +482,7 @@ void Limeboy::AGB::MemBus::write8(uint32_t addr, uint8_t value, bool update_reg)
 				IO[addr] = value;
 
 				// If value is written to register in 8-bit pairs, only update on the second write
-				if (addr & 1)
-					update_io(addr & ~1, IO[addr & ~1] | (value << 8));
+				if (addr & 1) update_io(addr & ~1);
 			}
 			break;
 
@@ -548,9 +549,7 @@ void Limeboy::AGB::MemBus::write16(uint32_t addr, uint16_t value, bool update_re
 			{
 				IO[addr] = value & 0xFF;
 				IO[addr+1] = value >> 8;
-
-				if (update_reg)
-					update_io(addr, value);
+				if (update_reg) update_io(addr);
 			}
 			break;
 
@@ -601,14 +600,31 @@ void Limeboy::AGB::MemBus::write32(uint32_t addr, uint32_t value, bool update_re
 
 		case 0x04000000:
 			addr &= 0x3FF;
-			IO[addr] = value & 0xFF;
-			IO[addr+1] = value >> 8 & 0xFF;
-			IO[addr+2] = value >> 16 & 0xFF;
-			IO[addr+3] = value >> 24 & 0xFF;
-			
-			if (update_reg) {
-				update_io(addr, value & 0xFFFF);
-				update_io(addr+2, value >> 16);
+			if (!update_reg)
+			{
+				IO[addr] = value & 0xFF;
+				IO[addr+1] = value >> 8 & 0xFF;
+				IO[addr+2] = value >> 16 & 0xFF;
+				IO[addr+3] = value >> 24 & 0xFF;
+			}
+			else if (addr == 0x200)
+			{
+				IO[addr] = value & 0xFF;
+				IO[addr+1] = value >> 8 & 0xFF;
+				IO[addr+2] &= ~(value >> 16 & 0xFF);
+				IO[addr+3] &= ~(value >> 24 & 0xFF);
+			}
+			else
+			{
+				IO[addr] = value & 0xFF;
+				IO[addr+1] = value >> 8 & 0xFF;
+				IO[addr+2] = value >> 16 & 0xFF;
+				IO[addr+3] = value >> 24 & 0xFF;
+
+				if (update_reg) {
+					update_io(addr);
+					update_io(addr+2);
+				}
 			}
 			break;
 
