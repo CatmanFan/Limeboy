@@ -795,39 +795,70 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldm_stm(struct Pipeline &instr)
 		int s_cycles = 0;
 		CPU_LOG(AGB::must_log, instr.addr, "LDMIA R%d!, {%s}", Rb, Rlist_log);
 
-		for (int i = 0; i < 8; i++)
+		if (set_bits > 0)
 		{
-			if (Rlist[i])
+			for (int i = 0; i < 8; i++)
 			{
-				R[i] = AGB::bus.read32(address & ~3); // force-align
-				address += 4;
-				s_cycles++;
+				if (Rlist[i])
+				{
+					R[i] = AGB::bus.read32(address & ~3); // force-align
+					address += 4;
+					s_cycles++;
+				}
 			}
-		}
 
-		cycles += S_CYCLE(s_cycles) + N_CYCLE(1) + I_CYCLE(1);
+			assert((R[Rb] + (set_bits * 4) - 4) == address - 4);
+
+			R[Rb] += set_bits * 4;
+			cycles += S_CYCLE(s_cycles) + N_CYCLE(1) + I_CYCLE(1);
+		}
+		else
+		{
+			R[15] = AGB::bus.read32(address & ~3); // force-align
+			R[Rb] += 0x40;
+			cycles += S_CYCLE(2) + N_CYCLE(2) + I_CYCLE(1);
+		}
 	}
 	else
 	{
 		int s_cycles = 0;
+		bool Rlist_first = true;
 		CPU_LOG(AGB::must_log, instr.addr, "STMIA R%d!, {%s}", Rb, Rlist_log);
 
-		for (int i = 0; i < 8; i++)
+		if (set_bits > 0)
 		{
-			if (Rlist[i])
+			for (int i = 0; i < 8; i++)
 			{
-				AGB::bus.write32(address & ~3, R[i]); // force-align
-				address += 4;
-				s_cycles++;
-			}
-		}
+				if (Rlist[i])
+				{
+					uint32_t reg_data;
+					if (i == Rb)
+						reg_data = Rlist_first ? R[Rb] : R[Rb] + (set_bits * 4);
+					else
+						reg_data = R[i];
 
-		s_cycles = std::max(s_cycles-1, 0);
-		cycles += S_CYCLE(s_cycles) + N_CYCLE(2);
+					AGB::bus.write32(address & ~3, reg_data); // force-align
+					address += 4;
+
+					Rlist_first = false;
+					s_cycles++;
+				}
+			}
+
+			assert((R[Rb] + (set_bits * 4) - 4) == address - 4);
+
+			R[Rb] += set_bits * 4;
+			s_cycles = std::max(s_cycles-1, 0);
+			cycles += S_CYCLE(s_cycles) + N_CYCLE(2);
+		}
+		else
+		{
+			AGB::bus.write32(address & ~3, R[15]); // force-align
+			R[Rb] += 0x40;
+			cycles += N_CYCLE(2);
+		}
 	}
 
-	assert((R[Rb] + (set_bits << 2) - 4) == address - 4);
-	R[Rb] += (set_bits << 2);
 }
 
 void Limeboy::AGB::ARM7TDMI::thumb_add_cmp_mov_hi(struct Pipeline &instr)
