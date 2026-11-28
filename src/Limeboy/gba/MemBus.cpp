@@ -277,14 +277,14 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 		{
 			AGB::ppu.BG[2].affine = (value & 3) >= 1;
 			AGB::ppu.BG[3].affine = (value & 3) == 2;
-			AGB::ppu.BG[0].visible = (value & 0x0100) != 0;
-			AGB::ppu.BG[1].visible = (value & 0x0200) != 0;
-			AGB::ppu.BG[2].visible = (value & 0x0400) != 0;
-			AGB::ppu.BG[3].visible = (value & 0x0800) != 0;
-			AGB::ppu.OBJ.visible = (value & 0x1000) != 0;
-			AGB::ppu.WIN[0].used = (value & 0x2000) != 0;
-			AGB::ppu.WIN[1].used = (value & 0x4000) != 0;
-			AGB::ppu.WINOBJ.used = (value & 0x8000) != 0;
+			AGB::ppu.BG[0].visible = value & 0x0100;
+			AGB::ppu.BG[1].visible = value & 0x0200;
+			AGB::ppu.BG[2].visible = value & 0x0400;
+			AGB::ppu.BG[3].visible = value & 0x0800;
+			AGB::ppu.OBJ.visible = value & 0x1000;
+			AGB::ppu.WIN[0].used = value & 0x2000;
+			AGB::ppu.WIN[1].used = value & 0x4000;
+			AGB::ppu.WINOBJ.used = value & 0x8000;
 			break;
 		}
 
@@ -296,31 +296,31 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 		{
 			uint8_t i = (addr - 0x008) >> 1;
 
-			AGB::ppu.BG[i].priority = value & 0b11;
-			AGB::ppu.BG[i].tile_block = value >> 2 & 0b11;
-			AGB::ppu.BG[i].mosaic = value >> 6 & 1;
-			AGB::ppu.BG[i].is_8bpp = value >> 7 & 1;
+			AGB::ppu.BG[i].priority = value & 3;
+			AGB::ppu.BG[i].tile_block = value >> 2 & 3;
+			AGB::ppu.BG[i].mosaic = value & 0x0040;
+			AGB::ppu.BG[i].is_8bpp = value & 0x0080;
 			AGB::ppu.BG[i].map_block = value >> 8 & 0x1F;
-			AGB::ppu.BG[i].wraparound = value >> 13 & 1;
+			AGB::ppu.BG[i].wraparound = value & 0x2000;
 
-			switch (value >> 14 & 0b11)
+			switch (value >> 14 & 3)
 			{
 				default:
-				case 0b00:
+				case 0:
 					AGB::ppu.BG[i].map_w = AGB::ppu.BG[i].map_h = 32;
 					break;
 
-				case 0b01:
+				case 1:
 					AGB::ppu.BG[i].map_w = 64;
 					AGB::ppu.BG[i].map_h = 32;
 					break;
 
-				case 0b10:
+				case 2:
 					AGB::ppu.BG[i].map_w = 32;
 					AGB::ppu.BG[i].map_h = 64;
 					break;
 
-				case 0b11:
+				case 3:
 					AGB::ppu.BG[i].map_w = AGB::ppu.BG[i].map_h = 64;
 					break;
 			}
@@ -373,36 +373,36 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 
 		// WININ
 		case 0x048:
-			AGB::ppu.WIN[0].show_bg[0] = (value & 0x0001) != 0;
-			AGB::ppu.WIN[0].show_bg[1] = (value & 0x0002) != 0;
-			AGB::ppu.WIN[0].show_bg[2] = (value & 0x0004) != 0;
-			AGB::ppu.WIN[0].show_bg[3] = (value & 0x0008) != 0;
-			AGB::ppu.WIN[0].show_obj = (value & 0x0010) != 0;
-			AGB::ppu.WIN[0].color_special_effect = (value & 0x0020) != 0;
+			AGB::ppu.WIN[0].show_bg[0] = value & 0x0001;
+			AGB::ppu.WIN[0].show_bg[1] = value & 0x0002;
+			AGB::ppu.WIN[0].show_bg[2] = value & 0x0004;
+			AGB::ppu.WIN[0].show_bg[3] = value & 0x0008;
+			AGB::ppu.WIN[0].show_obj = value & 0x0010;
+			AGB::ppu.WIN[0].color_special_effect = value & 0x0020;
 
-			AGB::ppu.WIN[1].show_bg[0] = (value & 0x0100) != 0;
-			AGB::ppu.WIN[1].show_bg[1] = (value & 0x0200) != 0;
-			AGB::ppu.WIN[1].show_bg[2] = (value & 0x0400) != 0;
-			AGB::ppu.WIN[1].show_bg[3] = (value & 0x0800) != 0;
-			AGB::ppu.WIN[1].show_obj = (value & 0x1000) != 0;
-			AGB::ppu.WIN[1].color_special_effect = (value & 0x2000) != 0;
+			AGB::ppu.WIN[1].show_bg[0] = value & 0x0100;
+			AGB::ppu.WIN[1].show_bg[1] = value & 0x0200;
+			AGB::ppu.WIN[1].show_bg[2] = value & 0x0400;
+			AGB::ppu.WIN[1].show_bg[3] = value & 0x0800;
+			AGB::ppu.WIN[1].show_obj = value & 0x1000;
+			AGB::ppu.WIN[1].color_special_effect = value & 0x2000;
 			break;
 
 		// WINOUT
 		case 0x04A:
-			AGB::ppu.WINOUT.show_bg[0] = (value & 0x0001) != 0;
-			AGB::ppu.WINOUT.show_bg[1] = (value & 0x0002) != 0;
-			AGB::ppu.WINOUT.show_bg[2] = (value & 0x0004) != 0;
-			AGB::ppu.WINOUT.show_bg[3] = (value & 0x0008) != 0;
-			AGB::ppu.WINOUT.show_obj = (value & 0x0010) != 0;
-			AGB::ppu.WINOUT.color_special_effect = (value & 0x0020) != 0;
+			AGB::ppu.WINOUT.show_bg[0] = value & 0x0001;
+			AGB::ppu.WINOUT.show_bg[1] = value & 0x0002;
+			AGB::ppu.WINOUT.show_bg[2] = value & 0x0004;
+			AGB::ppu.WINOUT.show_bg[3] = value & 0x0008;
+			AGB::ppu.WINOUT.show_obj = value & 0x0010;
+			AGB::ppu.WINOUT.color_special_effect = value & 0x0020;
 
-			AGB::ppu.WINOBJ.show_bg[0] = (value & 0x0100) != 0;
-			AGB::ppu.WINOBJ.show_bg[1] = (value & 0x0200) != 0;
-			AGB::ppu.WINOBJ.show_bg[2] = (value & 0x0400) != 0;
-			AGB::ppu.WINOBJ.show_bg[3] = (value & 0x0800) != 0;
-			AGB::ppu.WINOBJ.show_obj = (value & 0x1000) != 0;
-			AGB::ppu.WINOBJ.color_special_effect = (value & 0x2000) != 0;
+			AGB::ppu.WINOBJ.show_bg[0] = value & 0x0100;
+			AGB::ppu.WINOBJ.show_bg[1] = value & 0x0200;
+			AGB::ppu.WINOBJ.show_bg[2] = value & 0x0400;
+			AGB::ppu.WINOBJ.show_bg[3] = value & 0x0800;
+			AGB::ppu.WINOBJ.show_obj = value & 0x1000;
+			AGB::ppu.WINOBJ.color_special_effect = value & 0x2000;
 			break;
 
 		// DMAxCNT
@@ -427,10 +427,9 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 		case 0x108:
 		case 0x10C:
 		{
-			// printf("Timer%d write 16\n", (addr - 0x100) / 4);
 			uint8_t i = (addr - 0x100) / 4;
 			AGB::timers.reload[i] = value;
-			AGB::bus.write16(0x4000100 + (i*4), AGB::timers.counter[i], false);
+			AGB::bus.write16(0x4000000 + addr, AGB::timers.counter[i], false);
 			break;
 		}
 
@@ -440,18 +439,18 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 		case 0x10A:
 		case 0x10E:
 		{
-			// printf("Timer%d control write 16\n", (addr - 0x100) / 4);
-			uint8_t i = (addr - 0x102) >> 2;
-
+			uint8_t i = (addr - 0x102) / 4;
 			AGB::timers.divisor[i] = (value & 3) == 3 ? 1024
-							  : (value & 3) == 2 ? 256
-							  : (value & 3) == 1 ? 64
-							  : 1;
-			AGB::timers.countup_timing[i] = (value & 0x04) != 0;
-			if (AGB::timers.active[i] != (value & 0x40))
+								   : (value & 3) == 2 ? 256
+								   : (value & 3) == 1 ? 64
+								   : 1;
+			AGB::timers.countup_timing[i] = value & 0b00000100;
+			AGB::timers.irq[i] = value & 0b01000000;
+			if (AGB::timers.active[i] != (value & 0b10000000))
+			{
 				AGB::timers.counter[i] = AGB::timers.reload[i];
-			AGB::timers.active[i] = (value & 0x40) != 0;
-			AGB::timers.irq[i] = (value & 0x80) != 0;
+				AGB::timers.active[i] = value & 0b10000000;
+			}
 			break;
 		}
 	}

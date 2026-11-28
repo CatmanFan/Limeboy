@@ -647,11 +647,11 @@ namespace Limeboy
 			if (data > 0)
 			{
 				// skip BIOS boot sequence
-				cpu.R[15] = 0x08000000;
-				cpu.R[13] = 0x03007F00;
-				cpu.R13_irq = 0x03007FA0;
-				cpu.R13_svc = 0x03007FE0;
-				bus.IO[0x300] = 0x01; // POSTFLG
+				// cpu.R[15] = 0x08000000;
+				// cpu.R[13] = 0x03007F00;
+				// cpu.R13_irq = 0x03007FA0;
+				// cpu.R13_svc = 0x03007FE0;
+				// bus.IO[0x300] = 0x01; // POSTFLG
 			}
 		}
 
