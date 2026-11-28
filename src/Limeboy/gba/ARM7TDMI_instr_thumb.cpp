@@ -115,8 +115,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_bl_blx(struct Pipeline &instr)
 	{
 		CPU_LOG(AGB::must_log, instr.addr, "BL %03X", offset);
 		uint32_t address = register_read(LR) + (offset << 1);
-		register_set(PC, address & ~1); // force halfword-align
 		register_set(LR, (instr.addr + 2) | 1);
+		R[15] = address & ~1;
 		pipeline_needs_flush = true;
 	}
 	else // prefix (upper 11 bits)
@@ -141,7 +141,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_swi(struct Pipeline &instr)
 void Limeboy::AGB::ARM7TDMI::thumb_ldr_relpc(struct Pipeline &instr)
 {
 	uint8_t Rd = instr.halfword >> 8 & 7;
-	uint32_t address = (R[15] & ~0b11) + ((instr.halfword & 0xFF) << 2);
+	uint32_t address = (R[15] & ~3) + ((instr.halfword & 0xFF) << 2);
 
 	CPU_LOG(AGB::must_log, instr.addr, "LDR R%d,[PC,%02X]", Rd, instr.halfword & 0xFF);
 	uint32_t value = AGB::bus.read32(address & ~3); // force-align
@@ -439,8 +439,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(struct Pipeline &instr)
 		if (R_bit)
 		{
 			// same ARMv5 behaviour applies as in LDM
-			// register_set automatically masks by 0xFFFFFFFE
-			register_set(PC, AGB::bus.read32(address & ~3)); // force-align
+			R[15] = AGB::bus.read32(address & ~3) & 0xFFFFFFFE; // force-align
+			pipeline_needs_flush = true;
 			address += 4;
 			s_cycles++;
 		}
@@ -650,7 +650,6 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(struct Pipeline &instr)
 				bool carry = (CPSR & fC) == fC;
 				result += carry;
 				result_64 += carry;
-				operand += carry;
 			}
 
 			CPSR_FLAG(fN, result & 0x80000000)
@@ -674,7 +673,6 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(struct Pipeline &instr)
 				bool carry = (CPSR & fC) != fC;
 				result -= carry;
 				result_64 -= carry;
-				operand += carry;
 			}
 
 			CPSR_FLAG(fN, result & 0x80000000)
@@ -905,12 +903,17 @@ void Limeboy::AGB::ARM7TDMI::thumb_add_cmp_mov_hi(struct Pipeline &instr)
 			break;
 
 		case 0b11:
+		{
 			CPU_LOG(AGB::must_log, instr.addr, "BX R%d", Rs);
-			CPSR_FLAG(fT, register_read(Rs) & 1);
-			register_set(PC, register_read(Rs));
+			uint32_t value = register_read(Rs);
+			if (!(value & 1))
+				CPSR &= ~fT;
+			R[15] = value & 0xFFFFFFFE;
+			pipeline_needs_flush = true;
 
 			cycles += S_CYCLE(2) + N_CYCLE(1);
 			break;
+		}
 	}
 }
 

@@ -270,7 +270,7 @@ namespace Limeboy
 						break;
 
 					case ExceptionIRQ:
-						R14_irq = R[15] + 4;
+						R14_irq = R[15] + (CPSR & fT ? 2 : 0);
 						SPSR_irq = CPSR;
 
 						CPSR |= fI;

@@ -47,8 +47,14 @@ void Limeboy::AGB::ARM7TDMI::arm_bx(struct Pipeline &instr)
 	CPU_LOG(AGB::must_log, instr.addr, "BX%s %08X", ARM_COND_NAME, register_read(Rm));
 
 	uint32_t addr = register_read(Rm);
-	if (addr & 1) CPSR |= fT;
-	register_set(R15, addr);
+	if (addr & 1) {
+		CPSR |= fT;
+		R[15] = addr & ~1;
+	}
+	else {
+		R[15] = addr & ~3;
+	}
+	pipeline_needs_flush = true;
 
 	cycles += S_CYCLE(2) + N_CYCLE(1);
 }
@@ -65,7 +71,12 @@ void Limeboy::AGB::ARM7TDMI::arm_b_bl(struct Pipeline &instr)
 	uint32_t offset = instr.word & 0xFFFFFF;
 	if (offset & 0x00800000)
 		offset |= 0xFF000000;
-	register_set(R15, R[15] + static_cast<int32_t>(offset * 4));
+	R[15] += static_cast<int32_t>(offset * 4);
+	if (CPSR & fT)
+		R[15] &= ~1;
+	else
+		R[15] &= ~3;
+	pipeline_needs_flush = true;
 
 	cycles += S_CYCLE(2) + N_CYCLE(1);
 }
@@ -314,7 +325,12 @@ void Limeboy::AGB::ARM7TDMI::arm_ldr_str(struct Pipeline &instr)
 			// ... and rotate if misaligned
 			for (uint8_t i = 0; i < ((address & 3) * 8); i++)
 				value = ((value & 1) << 31) | (value >> 1);
-			register_set(Rd, value);
+
+			if (Rd == R15) {
+				R[15] = value & 0xFFFFFFFC;
+				pipeline_needs_flush = true;
+			} else
+				register_set(Rd, value);
 		}
 
 		cycles += S_CYCLE(Rd == R15 ? 2 : 1) + N_CYCLE(Rd == R15 ? 2 : 1) + I_CYCLE(1);
@@ -508,6 +524,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 				else
 				{
 					register_set(Rd, result);
+
 					if (S && Rd == R15)
 						CPSR = register_read(SPSR);
 					else if (S) {
@@ -538,6 +555,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 				else
 				{
 					register_set(Rd, result);
+
 					if (S && Rd == R15)
 						CPSR = register_read(SPSR);
 					else if (S) {
@@ -581,6 +599,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 				else
 				{
 					register_set(Rd, result);
+
 					if (S)
 					{
 						if (Rd == R15)
@@ -638,6 +657,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 				else
 				{
 					register_set(Rd, result);
+
 					if (S)
 					{
 						if (Rd == R15)
@@ -971,7 +991,11 @@ void Limeboy::AGB::ARM7TDMI::arm_ldm_stm(struct Pipeline &instr)
 			if (Rlist[i])
 			{
 				reg_data = AGB::bus.read32(address & ~3); // force-align
-				if (S && !Rlist[15])
+				if (i == 15) {
+					R[15] = reg_data & 0xFFFFFFFC;
+					pipeline_needs_flush = true;
+				}
+				else if (S && !Rlist[15])
 					R[i] = reg_data;
 				else
 					register_set(i, reg_data);

@@ -280,7 +280,7 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 				default: R[index] = value; break;
 				case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: R[13] = value; break;
 				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: R[14] = value; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ((CPSR & fT) ? ~1 : ~3); pipeline_needs_flush = true; break;
+				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ~1; pipeline_needs_flush = true; break;
 				case A7TDMI_Regs::SPSR: break;
 			}
 			break;
@@ -296,7 +296,7 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 				case A7TDMI_Regs::R12: R12_fiq = value; break;
 				case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: R13_fiq = value; break;
 				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: R14_fiq = value; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ((CPSR & fT) ? ~1 : ~3); pipeline_needs_flush = true; break;
+				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ~1; pipeline_needs_flush = true; break;
 				case A7TDMI_Regs::SPSR: SPSR_fiq = value; break;
 			}
 			break;
@@ -307,7 +307,7 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 				default: R[index] = value; break;
 				case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: R13_svc = value; break;
 				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: R14_svc = value; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ((CPSR & fT) ? ~1 : ~3); pipeline_needs_flush = true; break;
+				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ~1; pipeline_needs_flush = true; break;
 				case A7TDMI_Regs::SPSR: SPSR_svc = value; break;
 			}
 			break;
@@ -318,7 +318,7 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 				default: R[index] = value; break;
 				case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: R13_abt = value; break;
 				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: R14_abt = value; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ((CPSR & fT) ? ~1 : ~3); pipeline_needs_flush = true; break;
+				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ~1; pipeline_needs_flush = true; break;
 				case A7TDMI_Regs::SPSR: SPSR_abt = value; break;
 			}
 			break;
@@ -329,7 +329,7 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 				default: R[index] = value; break;
 				case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: R13_irq = value; break;
 				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: R14_irq = value; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ((CPSR & fT) ? ~1 : ~3); pipeline_needs_flush = true; break;
+				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ~1; pipeline_needs_flush = true; break;
 				case A7TDMI_Regs::SPSR: SPSR_irq = value; break;
 			}
 			break;
@@ -340,7 +340,7 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 				default: R[index] = value; break;
 				case A7TDMI_Regs::R13: case A7TDMI_Regs::SP: R13_und = value; break;
 				case A7TDMI_Regs::R14: case A7TDMI_Regs::LR: R14_und = value; break;
-				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ((CPSR & fT) ? ~1 : ~3); pipeline_needs_flush = true; break;
+				case A7TDMI_Regs::R15: case A7TDMI_Regs::PC: R[15] = value & ~1; pipeline_needs_flush = true; break;
 				case A7TDMI_Regs::SPSR: SPSR_und = value; break;
 			}
 			break;
