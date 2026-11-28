@@ -6,7 +6,7 @@ void Limeboy::AGB::MemBus::dma_call(int num)
 {
 	if (DMA[num].enabled)
 	{
-		printf("[DMA%d] Transferring %d %s from %08X to %08X\n", num,
+		/*printf("[DMA%d] Transferring %d %s from %08X to %08X\n", num,
 				DMA[num].chunk_size,
 				DMA[num].chunk_32bit ? "words" : "halfwords",
 				DMA[num].source_addr,
@@ -16,13 +16,13 @@ void Limeboy::AGB::MemBus::dma_call(int num)
 				DMA[num].use_irq,
 				DMA[num].timing_mode,
 				DMA[num].dest_adj,
-				DMA[num].source_adj);
+				DMA[num].source_adj);*/
+
+		uint32_t dest_addr = DMA[num].dest_addr;
+		uint32_t source_addr = DMA[num].source_addr;
 
 		for (int i = 0; i < DMA[num].chunk_size; i++)
 		{
-			uint32_t dest_addr = DMA[num].dest_addr;
-			uint32_t source_addr = DMA[num].source_addr;
-
 			if (DMA[num].chunk_32bit)
 				write32(dest_addr, read32(source_addr, false), false);
 			else
@@ -62,7 +62,7 @@ void Limeboy::AGB::MemBus::dma_call(int num)
 		}
 
 		if (DMA[num].use_irq)
-			AGB::bus.request_interrupt(num == 3 ? 0x0800 : num == 2 ? 0x0400 : num == 1 ? 0x0200 : 0x0100);
+			AGB::bus.IO[0x203] |= (num == 3 ? 0x08 : num == 2 ? 0x04 : num == 1 ? 0x02 : 0x01);
 
 		// Automatically disable if repeat is not set, else hold until condition is next true.
 		if (!DMA[num].repeat)

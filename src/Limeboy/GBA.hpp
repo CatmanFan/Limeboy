@@ -294,10 +294,13 @@ namespace Limeboy
 				decode();
 
 				// Service IRQ
-				uint16_t IE = (AGB::bus.IO[0x201] << 8) | AGB::bus.IO[0x200];
-				uint16_t IF = (AGB::bus.IO[0x203] << 8) | AGB::bus.IO[0x202];
-				if ((AGB::bus.IO[0x208] & 1) && (CPSR & fI) == 0 && (IF & IE) != 0)
-					cpu.call_exception(ExceptionIRQ);
+				if (!pipeline_needs_flush && pipelines[0].filled && pipelines[1].filled)
+				{
+					uint16_t IE = (AGB::bus.IO[0x201] << 8) | AGB::bus.IO[0x200];
+					uint16_t IF = (AGB::bus.IO[0x203] << 8) | AGB::bus.IO[0x202];
+					if ((AGB::bus.IO[0x208] & 1) && (CPSR & fI) == 0 && (IF & IE) != 0)
+						cpu.call_exception(ExceptionIRQ);
+				}
 
 				if (pipeline_needs_flush)
 					flush_pipeline();
@@ -355,12 +358,6 @@ namespace Limeboy
 
 				memset(FlashROM, 0, sizeof(FlashROM));
 				memset(SRAM, 0, sizeof(SRAM));
-			}
-
-			static inline void request_interrupt(uint16_t flag)
-			{
-				IO[0x202] |= (flag & 0xFF);
-				IO[0x203] |= (flag >> 8);
 			}
 
 			static void dma_call(int num);
@@ -527,118 +524,7 @@ namespace Limeboy
 				}
 			}
 
-			inline void draw(int x, int scanline)
-			{
-				const int pos = (scanline * 240) + x;
-				uint8_t r = 0xFF, g = 0xFF, b = 0xFF;
-
-				// *****************
-				// BG
-				// *****************
-				const uint8_t DISPCNT = AGB::bus.IO[0x00];
-				const uint8_t mode = DISPCNT & 0b111;
-				switch (mode)
-				{
-					default:
-						break;
-
-					case 0:
-					case 1:
-					case 2:
-						{
-							// Draw color 0 of BG Palette 0 as backdrop
-							uint16_t color = AGB::bus.PalRAM[0] | (AGB::bus.PalRAM[1] << 8);
-							r = ((color & 0x1F) * 255) / 31;
-							g = ((color >> 5 & 0x1F) * 255) / 31;
-							b = ((color >> 10 & 0x1F) * 255) / 31;
-
-							// Sort by priority
-							for (int i = 0; i < 4; i++)
-							{
-								// Draw BG0-3 if matches priority and window conditions fit
-								for (int bg = 0; bg < 4; bg++)
-								{
-									bool draw = BG[bg].visible && BG[bg].priority == i;
-
-									/*if (WIN[0].used || WIN[1].used || WINOBJ.used)
-									{
-										bool is_winin = false;
-
-										// Check OBJ attributes
-										if (OBJ.visible && WINOBJ.used)
-										{
-											// TO-DO
-											is_winin = true;
-										}
-
-										else if (WIN[1].used && x >= WIN[1].x1 && x < WIN[1].x2
-														&& scanline >= WIN[1].y1 && scanline < WIN[1].y2)
-										{
-											draw = draw && WIN[1].show_bg[bg];
-											is_winin = true;
-										}
-
-										else if (WIN[0].used && x >= WIN[0].x1 && x < WIN[0].x2
-														&& scanline >= WIN[0].y1 && scanline < WIN[0].y2)
-										{
-											draw = draw && WIN[0].show_bg[bg];
-											is_winin = true;
-										}
-
-										if (!is_winin)
-											draw = draw && WINOUT.show_bg[bg];
-									}*/
-
-									if (draw)
-										BG[bg].draw_mode0(r, g, b, x, scanline);
-								}
-							}
-						}
-						break;
-
-					case 3:
-					case 4:
-					case 5:
-						BG[2].visible = AGB::bus.IO[0x01] & 0x04;
-						if (BG[2].visible)
-						{
-							uint16_t color = 0;
-							if ((DISPCNT & 0b111) >= 4) {
-								uint8_t palette_index = AGB::bus.VRAM[((DISPCNT & 0x10) ? 0xA000 : 0x000) + pos];
-								color = (AGB::bus.PalRAM[palette_index*2+1] << 8) | AGB::bus.PalRAM[palette_index*2];
-							} else {
-								color = (AGB::bus.VRAM[pos*2+1] << 8) | AGB::bus.VRAM[pos*2];
-							}
-
-							r = ((color & 0x1F) * 255) / 31;
-							g = ((color >> 5 & 0x1F) * 255) / 31;
-							b = ((color >> 10 & 0x1F) * 255) / 31;
-						}
-						break;
-				}
-
-				// *****************
-				// OBJ
-				// *****************
-				if (OBJ.visible)
-				{
-					for (int i = 0; i < 128; i++)
-					{
-						if (x >= OBJ.attr[i].x && x < (OBJ.attr[i].x + OBJ.attr[i].w)
-						 && scanline >= OBJ.attr[i].y && scanline < (OBJ.attr[i].y + OBJ.attr[i].h))
-						{
-							OBJ.attr[i].draw(r, g, b, x, scanline);
-						}
-					}
-				}
-
-				// Apply dark filter (3DS VC)
-				// r = (r << 7) / 181;
-				// g = (g << 7) / 181;
-				// b = (b << 7) / 181;
-
-				lcd[pos] = (r << 24) | (g << 16) | (b << 8) | 0xFF;
-			}
+			void draw(int x, int scanline);
 			void step();
 			void reset()
 			{
@@ -681,10 +567,7 @@ namespace Limeboy
 					overflowed[i] = true;
 
 					if (irq[i])
-						AGB::bus.request_interrupt(i == 3 ? 0x0040
-												 : i == 2 ? 0x0020
-												 : i == 1 ? 0x0010
-												 : 0x0008);
+						AGB::bus.IO[0x202] |= (i == 3 ? 0x40 : i == 2 ? 0x20 : i == 1 ? 0x10 : 0x08);
 				}
 				else
 					counter[i]++;

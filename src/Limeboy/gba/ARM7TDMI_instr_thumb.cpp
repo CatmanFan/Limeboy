@@ -28,9 +28,15 @@ void Limeboy::AGB::ARM7TDMI::thumb_bx(struct Pipeline &instr)
 {
 	uint8_t Rm = instr.halfword >> 3 & 0xF;
 
-	CPU_LOG(AGB::must_log, instr.addr, "BX %08X", register_read(Rm, 0));
-	CPSR_FLAG(fT, (R[Rm] & 1) != 0)
-	register_set(PC, R[Rm]); // automatically masks by 0xFFFFFFFE
+	uint32_t v = register_read(Rm, 0);
+	CPU_LOG(AGB::must_log, instr.addr, "BX %08X", v);
+	if (v & 1)
+		R[15] = v & ~1;
+	else
+	{
+		R[15] = v & ~3;
+		CPSR &= ~fT;
+	}
 
 	cycles += S_CYCLE(2) + N_CYCLE(1);
 	pipeline_needs_flush = true;
@@ -445,7 +451,11 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(struct Pipeline &instr)
 			s_cycles++;
 		}
 
-		assert(address_end == address);
+		if (address_end != address)
+		{
+			printf("[ARMv4:%08X] POP address mismatch\n", instr.addr);
+			assert(0);
+		}
 		register_set(SP, address_end);
 
 		cycles += S_CYCLE(R_bit ? s_cycles + 1 : s_cycles) + N_CYCLE(R_bit ? 2 : 1) + I_CYCLE(1);
@@ -475,7 +485,11 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(struct Pipeline &instr)
 			s_cycles++;
 		}
 
-		assert(address_end == address - 4);
+		if (address_end != address - 4)
+		{
+			printf("[ARMv4:%08X] PUSH address mismatch\n", instr.addr);
+			assert(0);
+		}
 		register_set(SP, register_read(SP) - 4 * (set_bits + R_bit));
 
 		s_cycles = std::max(s_cycles-1, 0);
@@ -805,7 +819,11 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldm_stm(struct Pipeline &instr)
 				}
 			}
 
-			assert((R[Rb] + (set_bits * 4) - 4) == address - 4);
+			if ((R[Rb] + (set_bits * 4) - 4) != address - 4)
+			{
+				printf("[ARMv4:%08X] LDMIA address mismatch\n", instr.addr);
+				assert(0);
+			}
 
 			R[Rb] += set_bits * 4;
 			cycles += S_CYCLE(s_cycles) + N_CYCLE(1) + I_CYCLE(1);
@@ -843,7 +861,11 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldm_stm(struct Pipeline &instr)
 				}
 			}
 
-			assert((R[Rb] + (set_bits * 4) - 4) == address - 4);
+			if ((R[Rb] + (set_bits * 4) - 4) != address - 4)
+			{
+				printf("[ARMv4:%08X] STMIA address mismatch\n", instr.addr);
+				assert(0);
+			}
 
 			R[Rb] += set_bits * 4;
 			s_cycles = std::max(s_cycles-1, 0);
