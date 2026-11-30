@@ -25,13 +25,15 @@ The following resources were used in the making of this project:
 
 ### Gameboy Advance core
 * [GBATEK (GBA only)](https://rust-console.github.io/gbatek-gbaonly)
-* [gbadoc](http://gbadev.net/gbadoc/intro.html)
+* [gbadoc](http://gbadev.net/gbadoc/intro.html), partially sourced from [CowBite specs](https://web.archive.org/web/20120716150417/http://www.cs.rit.edu/~tjh8300/CowBite/CowBiteSpec.htm)
 * [mGBA blog](https://mgba.io/tag/development/)
 * [Tonc](https://coranac.com/tonc/text/toc.htm)
 * [Copetti - Game Boy Advance Architecture](https://www.copetti.org/writings/consoles/game-boy-advance/)
 * Blogs:
   * [Making a GBA emulator - Medium](https://medium.com/@julio.vidaurre/making-a-gba-emulator-fbf91b85979a)
   * [Hello, GBA! Journey of making an emulator — part 1](https://medium.com/@michelheily/hello-gba-journey-of-making-an-emulator-part-1-8793000e8606)
+  * [Layle - GBA PPU](https://emudocs.layle.dev/GBA/PPU/)
+  * [Layle - GBA Graphics](https://layle.me/posts/gba-graphics-1-tiles/)
 * [How Graphics worked on the Nintendo Game Boy Advance | MVG](https://www.youtube.com/watch?v=mpNWEbZdXNw)
 
 #### ARM7TDMI
@@ -44,4 +46,4 @@ The following resources were used in the making of this project:
 ## To-Do:
 * GB: Add FIFO emulation to PPU
 * GB: Fix instruction timing and HALT bug
-* GBA: Add Sound DMA and Game Pak DMA
+* GBA: Add Sound DMA and Game Pak DMA(?)

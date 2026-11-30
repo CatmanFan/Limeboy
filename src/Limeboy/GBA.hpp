@@ -57,65 +57,14 @@ namespace Limeboy
 				fF = 0x00000040,
 				fT = 0x00000020,
 
-				UserMode = 0x00000010,
-				FIQMode = 0x00000011,
-				IRQMode = 0x00000012,
-				SupervisorMode = 0x00000013,
-				AbortMode = 0x00000017,
-				UndefinedMode = 0x0000001B,
-				SystemMode = 0x0000001F
+				UserMode = 0x00000000,
+				FIQMode = 0x00000001,
+				IRQMode = 0x00000002,
+				SupervisorMode = 0x00000003,
+				AbortMode = 0x00000007,
+				UndefinedMode = 0x0000000B,
+				SystemMode = 0x0000000F
 			};
-
-			enum A7TDMI_Exceptions
-			{
-				ExceptionReset,
-				ExceptionUndefinedInstr,
-				ExceptionSWI,
-				ExceptionPrefetchAbort,
-				ExceptionDataAbort,
-				Exception26bitExceed,
-				ExceptionIRQ,
-				ExceptionFIQ
-			};
-
-			void reset()
-			{
-				R[0] = 0;
-				R[1] = 0;
-				R[2] = 0;
-				R[3] = 0;
-				R[4] = 0;
-				R[5] = 0;
-				R[6] = 0;
-				R[7] = 0;
-				R[8] = 0;
-				R[9] = 0;
-				R[10] = 0;
-				R[11] = 0;
-				R[12] = 0;
-				R[13] = 0;
-				R[14] = 0;
-				R[15] = 0;
-				CPSR = 0;
-
-				call_exception(ExceptionReset);
-			}
-
-			uint32_t register_read(int index, int pc_offset = 0);
-			void register_set(int index, uint32_t value);
-
-			ARM7TDMI()
-			{
-				R8_fiq = R9_fiq = R10_fiq = R11_fiq =
-				R12_fiq = R13_fiq = R14_fiq = SPSR_fiq = 0;
-
-				R13_svc = R14_svc = SPSR_svc = 0;
-				R13_abt = R14_abt = SPSR_abt = 0;
-				R13_irq = R14_irq = SPSR_irq = 0;
-				R13_und = R14_und = SPSR_und = 0;
-
-				reset();
-			}
 
 			enum ARM7TDMI_Instr
 			{
@@ -171,10 +120,18 @@ namespace Limeboy
 				THUMB_BL_Suffix
 			};
 
-			size_t cycles = 0;
+			enum A7TDMI_Exceptions
+			{
+				ExceptionReset,
+				ExceptionUndefinedInstr,
+				ExceptionSWI,
+				ExceptionPrefetchAbort,
+				ExceptionDataAbort,
+				Exception26bitExceed,
+				ExceptionIRQ,
+				ExceptionFIQ
+			};
 
-			size_t pipeline_next_fetch;
-			bool pipeline_needs_flush;
 			struct Pipeline
 			{
 				union
@@ -186,7 +143,9 @@ namespace Limeboy
 				bool filled;
 				enum ARM7TDMI_Instr type;
 			};
-			struct Pipeline pipelines[3];
+
+			uint32_t register_read(int index, int pc_offset = 0);
+			void register_set(int index, uint32_t value);
 
 			void arm_bx(struct Pipeline &instr);
 			void arm_b_bl(struct Pipeline &instr);
@@ -222,6 +181,11 @@ namespace Limeboy
 			void thumb_ldrh_strh_ldrsh_ldrsb_reg(struct Pipeline &instr);
 			void thumb_ldrh_strh_imm(struct Pipeline &instr);
 
+			size_t cycles = 0;
+			size_t pipeline_next_fetch;
+			bool pipeline_needs_flush;
+			struct Pipeline pipelines[3];
+
 			void fetch();
 			void decode();
 			void execute();
@@ -232,6 +196,42 @@ namespace Limeboy
 				pipelines[0] = { 0 };
 				pipelines[1] = { 0 };
 				pipelines[2] = { 0 };
+			}
+
+			ARM7TDMI()
+			{
+				R8_fiq = R9_fiq = R10_fiq = R11_fiq =
+				R12_fiq = R13_fiq = R14_fiq = SPSR_fiq = 0;
+
+				R13_svc = R14_svc = SPSR_svc = 0;
+				R13_abt = R14_abt = SPSR_abt = 0;
+				R13_irq = R14_irq = SPSR_irq = 0;
+				R13_und = R14_und = SPSR_und = 0;
+
+				reset();
+			}
+
+			void reset()
+			{
+				R[0] = 0;
+				R[1] = 0;
+				R[2] = 0;
+				R[3] = 0;
+				R[4] = 0;
+				R[5] = 0;
+				R[6] = 0;
+				R[7] = 0;
+				R[8] = 0;
+				R[9] = 0;
+				R[10] = 0;
+				R[11] = 0;
+				R[12] = 0;
+				R[13] = 0;
+				R[14] = 0;
+				R[15] = 0;
+				CPSR = 0x00000010;
+
+				call_exception(ExceptionReset);
 			}
 
 			void call_exception(enum A7TDMI_Exceptions type)
@@ -249,7 +249,7 @@ namespace Limeboy
 						CPSR |= fF;
 						CPSR |= fI;
 						CPSR &= ~fT;
-						CPSR &= ~0b11111;
+						CPSR &= ~SystemMode;
 						CPSR |= SupervisorMode;
 
 						R[15] = 0x0000'0000;
@@ -262,7 +262,7 @@ namespace Limeboy
 
 						CPSR |= fI;
 						CPSR &= ~fT;
-						CPSR &= ~0b11111;
+						CPSR &= ~SystemMode;
 						CPSR |= SupervisorMode;
 
 						R[15] = 0x0000'0008;
@@ -275,7 +275,7 @@ namespace Limeboy
 
 						CPSR |= fI;
 						CPSR &= ~fT;
-						CPSR &= ~0b11111;
+						CPSR &= ~SystemMode;
 						CPSR |= IRQMode;
 
 						R[15] = 0x0000'0018;
@@ -312,7 +312,6 @@ namespace Limeboy
 			}
 		} cpu;
 
-		/** Bus **/
 		static inline struct MemBus
 		{
 			static inline uint8_t BIOS[0x4000]; // BIOS ROM
@@ -375,24 +374,30 @@ namespace Limeboy
 
 		static inline struct PPU
 		{
-			static inline uint32_t lcd[240*160];
+			uint32_t lcd[240*160];
 			size_t x_current;
 			uint16_t y_current;
+
 			static inline struct BG
 			{
 				bool visible;
 				bool affine;
 				uint8_t priority;
 				bool mosaic;
+
 				uint8_t map_block;
-				uint8_t map_w;
-				uint8_t map_h;
+				int map_w;
+				int map_h;
+
 				uint8_t tile_block;
 				bool is_8bpp;
+
 				bool wraparound;
+
 				uint16_t offset_x;
 				uint16_t offset_y;
-				void draw_mode0(uint8_t &lcd_r, uint8_t &lcd_g, uint8_t &lcd_b, int screen_x, int screen_y);
+
+				bool draw(uint16_t &rgb555, int screen_x, int screen_y);
 			} BG[4];
 
 			static inline struct OBJ
@@ -421,7 +426,8 @@ namespace Limeboy
 
 					bool is_8bpp;
 					uint8_t palette_bank;
-					void draw(uint8_t &lcd_r, uint8_t &lcd_g, uint8_t &lcd_b, int screen_x, int screen_y);
+
+					bool draw(uint16_t &rgb555, int screen_x, int screen_y);
 				} attr[128];
 			} OBJ;
 
@@ -460,7 +466,7 @@ namespace Limeboy
 					lcd[i] = 0x000000FF;
 			}
 
-			inline void update_obj()
+			void update_obj()
 			{
 				for (int i = 0; i < 128; i++)
 				{
@@ -590,9 +596,9 @@ namespace Limeboy
 					else
 					{
 						cycles[i]++;
-						while (cycles[i] >= divisor[i])
+						if (cycles[i] >= 16777216/divisor[i])
 						{
-							cycles[i] -= divisor[i];
+							cycles[i] = 0;
 							increment(i);
 						}
 					}
@@ -603,17 +609,23 @@ namespace Limeboy
 			{
 				reset();
 			}
-		}
-		timers;
+		} timers;
 
 		uint32_t *get_video() { return ppu.lcd; }
-		inline void set_keypad_input(uint16_t bit, bool set)
+
+		struct
 		{
-			uint16_t reg = bus.IO[0x130] | (bus.IO[0x131] << 8);
-			reg = set ? (reg & ~bit) : (reg | bit);
-			bus.IO[0x130] = reg & 0xFF;
-			bus.IO[0x131] = reg >> 8;
-		}
+			bool a = false;
+			bool b = false;
+			bool l = false;
+			bool r = false;
+			bool start = false;
+			bool select = false;
+			bool up = false;
+			bool down = false;
+			bool left = false;
+			bool right = false;
+		} pad;
 
 		/** Main **/
 		AGB()
@@ -658,6 +670,33 @@ namespace Limeboy
 		void step()
 		{
 			breakpoint = false;
+
+			// Update button key bits
+			uint16_t btns = 0xFFFF;
+			if (pad.a) btns &= ~0x0001;
+			if (pad.b) btns &= ~0x0002;
+			if (pad.select) btns &= ~0x0004;
+			if (pad.start) btns &= ~0x0008;
+			if (pad.right) btns &= ~0x0010;
+			if (pad.left) btns &= ~0x0020;
+			if (pad.up) btns &= ~0x0040;
+			if (pad.down) btns &= ~0x0080;
+			if (pad.r) btns &= ~0x0100;
+			if (pad.l) btns &= ~0x0200;
+			bus.IO[0x130] = btns & 0xFF;
+			bus.IO[0x131] = btns >> 8;
+			uint16_t btn_ctrl = (bus.IO[0x133] << 8) | bus.IO[0x132];
+			if (btn_ctrl & 0x8000)
+			{
+				if ((btn_ctrl & 0x03FF) == (~btns & 0x03FF))
+					bus.IO[0x201] |= 0x10;
+			}
+			else
+			{
+				if (btn_ctrl & 0x03FF)
+					bus.IO[0x201] |= 0x10;
+			}
+
 			cpu.step();
 			ppu.step();
 			timers.step();

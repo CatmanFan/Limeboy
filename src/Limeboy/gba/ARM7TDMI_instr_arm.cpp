@@ -44,9 +44,9 @@ static void CPU_LOG(const bool must_log, const uint32_t pc, const char* fmt, ...
 void Limeboy::AGB::ARM7TDMI::arm_bx(struct Pipeline &instr)
 {
 	uint8_t Rm = instr.word & 0xF;
-	CPU_LOG(AGB::must_log, instr.addr, "BX%s %08X", ARM_COND_NAME, register_read(Rm));
-
 	uint32_t addr = register_read(Rm);
+	CPU_LOG(AGB::must_log, instr.addr, "BX%s %08X", ARM_COND_NAME, addr);
+
 	if (addr & 1) {
 		CPSR |= fT;
 		R[15] = addr & ~1;

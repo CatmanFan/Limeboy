@@ -307,21 +307,21 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 			{
 				default:
 				case 0:
-					AGB::ppu.BG[i].map_w = AGB::ppu.BG[i].map_h = 32;
+					AGB::ppu.BG[i].map_w = AGB::ppu.BG[i].map_h = 256;
 					break;
 
 				case 1:
-					AGB::ppu.BG[i].map_w = 64;
-					AGB::ppu.BG[i].map_h = 32;
+					AGB::ppu.BG[i].map_w = 512;
+					AGB::ppu.BG[i].map_h = 256;
 					break;
 
 				case 2:
-					AGB::ppu.BG[i].map_w = 32;
-					AGB::ppu.BG[i].map_h = 64;
+					AGB::ppu.BG[i].map_w = 256;
+					AGB::ppu.BG[i].map_h = 512;
 					break;
 
 				case 3:
-					AGB::ppu.BG[i].map_w = AGB::ppu.BG[i].map_h = 64;
+					AGB::ppu.BG[i].map_w = AGB::ppu.BG[i].map_h = 512;
 					break;
 			}
 			break;
@@ -446,11 +446,7 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 								   : 1;
 			AGB::timers.countup_timing[i] = value & 0b00000100;
 			AGB::timers.irq[i] = value & 0b01000000;
-			if (AGB::timers.active[i] != (value & 0b10000000))
-			{
-				AGB::timers.counter[i] = AGB::timers.reload[i];
-				AGB::timers.active[i] = value & 0b10000000;
-			}
+			AGB::timers.active[i] = value & 0b10000000;
 			break;
 		}
 	}

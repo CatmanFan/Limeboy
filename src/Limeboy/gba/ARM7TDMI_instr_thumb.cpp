@@ -27,19 +27,19 @@ static void CPU_LOG(const bool must_log, const uint32_t pc, const char* fmt, ...
 void Limeboy::AGB::ARM7TDMI::thumb_bx(struct Pipeline &instr)
 {
 	uint8_t Rm = instr.halfword >> 3 & 0xF;
+	uint32_t addr = register_read(Rm);
+	CPU_LOG(AGB::must_log, instr.addr, "BX %08X", addr);
 
-	uint32_t v = register_read(Rm, 0);
-	CPU_LOG(AGB::must_log, instr.addr, "BX %08X", v);
-	if (v & 1)
-		R[15] = v & ~1;
-	else
-	{
-		R[15] = v & ~3;
-		CPSR &= ~fT;
+	if (addr & 1) {
+		R[15] = addr & ~1;
 	}
+	else {
+		CPSR &= ~fT;
+		R[15] = addr & ~3;
+	}
+	pipeline_needs_flush = true;
 
 	cycles += S_CYCLE(2) + N_CYCLE(1);
-	pipeline_needs_flush = true;
 }
 
 void Limeboy::AGB::ARM7TDMI::thumb_bcc(struct Pipeline &instr)

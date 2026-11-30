@@ -182,7 +182,7 @@ uint32_t Limeboy::AGB::ARM7TDMI::register_read(int index, int pc_offset)
 	// if (index == A7TDMI_Regs::SPSR && ((CPSR & SystemMode) != UserMode && (CPSR & SystemMode) != SystemMode))
 		// assert(0 && "Attempted to read SPSR in unbanked mode");
 
-	switch (CPSR & 0x1F)
+	switch (CPSR & SystemMode)
 	{
 		default:
 			assert(0 && "[ARM7TDMI] Invalid control mode in CPSR");
@@ -267,7 +267,7 @@ void Limeboy::AGB::ARM7TDMI::register_set(int index, uint32_t value)
 	// if (index == A7TDMI_Regs::SPSR && ((CPSR & SystemMode) != UserMode && (CPSR & SystemMode) != SystemMode))
 		// assert(0 && "Attempted to write SPSR in unbanked mode");
 
-	switch (CPSR & 0x1F)
+	switch (CPSR & SystemMode)
 	{
 		default:
 			assert(0 && "[ARM7TDMI] Invalid control mode in CPSR");

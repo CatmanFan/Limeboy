@@ -262,16 +262,16 @@ int main(int argc, char** argv)
 					else
 					{
 					#ifdef AGB_MODE
-						gba.set_keypad_input(0x001, e.key.keysym.sym == SDLK_x && e.key.state == SDL_PRESSED);
-						gba.set_keypad_input(0x002, e.key.keysym.sym == SDLK_c && e.key.state == SDL_PRESSED);
-						gba.set_keypad_input(0x004, e.key.keysym.sym == SDLK_SPACE && e.key.state == SDL_PRESSED);
-						gba.set_keypad_input(0x008, e.key.keysym.sym == SDLK_RETURN && e.key.state == SDL_PRESSED);
-						gba.set_keypad_input(0x010, e.key.keysym.sym == SDLK_RIGHT && e.key.state == SDL_PRESSED);
-						gba.set_keypad_input(0x020, e.key.keysym.sym == SDLK_LEFT && e.key.state == SDL_PRESSED);
-						gba.set_keypad_input(0x040, e.key.keysym.sym == SDLK_UP && e.key.state == SDL_PRESSED);
-						gba.set_keypad_input(0x080, e.key.keysym.sym == SDLK_DOWN && e.key.state == SDL_PRESSED);
-						gba.set_keypad_input(0x100, e.key.keysym.sym == SDLK_d && e.key.state == SDL_PRESSED);
-						gba.set_keypad_input(0x200, e.key.keysym.sym == SDLK_s && e.key.state == SDL_PRESSED);
+						if (e.key.keysym.sym == SDLK_x) gba.pad.a = e.key.state == SDL_PRESSED;
+						if (e.key.keysym.sym == SDLK_c) gba.pad.b = e.key.state == SDL_PRESSED;
+						if (e.key.keysym.sym == SDLK_SPACE) gba.pad.select = e.key.state == SDL_PRESSED;
+						if (e.key.keysym.sym == SDLK_RETURN) gba.pad.start = e.key.state == SDL_PRESSED;
+						if (e.key.keysym.sym == SDLK_RIGHT) gba.pad.right = e.key.state == SDL_PRESSED;
+						if (e.key.keysym.sym == SDLK_LEFT) gba.pad.left = e.key.state == SDL_PRESSED;
+						if (e.key.keysym.sym == SDLK_UP) gba.pad.up = e.key.state == SDL_PRESSED;
+						if (e.key.keysym.sym == SDLK_DOWN) gba.pad.down = e.key.state == SDL_PRESSED;
+						if (e.key.keysym.sym == SDLK_d) gba.pad.r = e.key.state == SDL_PRESSED;
+						if (e.key.keysym.sym == SDLK_s) gba.pad.l = e.key.state == SDL_PRESSED;
 					#else // DMG/CGB_MODE
 						gameboy.b_a			= e.key.keysym.sym == SDLK_x && e.key.state == SDL_PRESSED;
 						gameboy.b_b			= e.key.keysym.sym == SDLK_c && e.key.state == SDL_PRESSED;
