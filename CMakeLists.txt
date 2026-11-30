@@ -8,14 +8,14 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_executable(${PROJECT_NAME})
 if (WIN32)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE _WIN32)
-	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -Wall -Wimplicit-fallthrough)
+	target_compile_options(${PROJECT_NAME} PRIVATE -O2 -Wall -Wimplicit-fallthrough)
 
 	# GPROF compatibility
 	# set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -no-pie -g -pg")
-	# target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -Wall)
+	# target_compile_options(${PROJECT_NAME} PRIVATE -O3 -Wall)
 elseif (APPLE)
 	# ...
-	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -Wall -Wimplicit-fallthrough)
+	target_compile_options(${PROJECT_NAME} PRIVATE -O2 -Wall -Wimplicit-fallthrough)
 else()
 	dkp_target_generate_symbol_list(${PROJECT_NAME})
 	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -Wall -Wimplicit-fallthrough)
@@ -30,10 +30,12 @@ target_sources(${PROJECT_NAME} PRIVATE
 	src/Limeboy/gb/CPU.cpp
 	src/Limeboy/gb/MMU.cpp
 	src/Limeboy/gb/PPU.cpp
+	src/Limeboy/gb/APU.cpp
 	src/Limeboy/gba/ARM7TDMI.cpp
 	src/Limeboy/gba/ARM7TDMI_instr_arm.cpp
 	src/Limeboy/gba/ARM7TDMI_instr_thumb.cpp
 	src/Limeboy/gba/PPU.cpp
+	src/Limeboy/gba/APU.cpp
 	src/Limeboy/gba/MemBus.cpp
 )
 

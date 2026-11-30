@@ -330,7 +330,8 @@ void Limeboy::DMG::PPU::step()
 				window_status.line_drawn = false;
 			}
 
-			if (LY == 144)
+			// Ensure LCD is enabled when VBlank IRQ is requested, some games such as Mario&Yoshi will not boot otherwise.
+			if (LY == 144 && (LCDC & 0x80))
 			{
 				// VBLank mode
 				set_mode(1);

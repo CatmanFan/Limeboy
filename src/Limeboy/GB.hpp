@@ -91,7 +91,7 @@ namespace Limeboy
 			#define TMA DMG::mmu.memory[0xFF06]
 			#define TAC DMG::mmu.memory[0xFF07]
 
-			static inline void step()
+			void step()
 			{
 				// DIV is incremented every 256 T-cycles, unless CPU is in STOP mode
 				if (!DMG::cpu.fSTOP)
@@ -165,6 +165,7 @@ namespace Limeboy
 				int stall;
 				int line_end = 456;
 			} LX;
+
 			struct
 			{
 				uint8_t line;
@@ -265,6 +266,41 @@ namespace Limeboy
 			}
 		} ppu;
 
+		static inline struct APU
+		{
+			size_t cycles = 0;
+
+			int16_t samples[512];
+			int sample_count = 0;
+
+			bool duty_step_patterns[4][8] =
+			{
+				{1,1,1,1,1,1,1,0},
+				{0,1,1,1,1,1,1,0},
+				{0,1,1,1,1,0,0,0},
+				{1,0,0,0,0,0,0,1},
+			};
+
+			static inline struct
+			{
+				int cycles;
+				int duty_steps;
+				uint8_t duty_step_type;
+				int length_timer;
+
+				int8_t volume;
+				int volume_sweepCycles;
+				int volume_sweepRate;
+				bool volume_increasingEnv;
+
+				int freq; // Real note frequency
+			} CH_Sq[2];
+
+			void step();
+			APU();
+			~APU();
+		} apu;
+
 		static inline struct MMU
 		{
 			static inline uint8_t memory[0x10000];
@@ -348,6 +384,8 @@ namespace Limeboy
 		~DMG() {}
 
 		static inline bool must_log = false;
+		static inline bool is_cgb_system = false;
+		static inline bool is_cgb_doubleSpeed = false;
 		uint32_t *get_video() { return ppu.lcd; }
 
 		/// Simulates the reset routine of the CPU and clears other relevant parts.
@@ -362,7 +400,7 @@ namespace Limeboy
 				// Simulate hand-off to cartridge ROM
 				// assume DMG (not DMG0) boot ROM
 
-				cpu.A = 0x01;
+				cpu.A = is_cgb_system ? 0x11 : 0x01;
 				cpu.B = 0x00;
 				cpu.C = 0x13;
 				cpu.D = 0x00;
@@ -424,23 +462,18 @@ namespace Limeboy
 				mmu.memory[0xFF47] = 0xFC;
 				mmu.memory[0xFF4A] = 0x00;
 				mmu.memory[0xFF4B] = 0x00;
-
-				// Hardware registers (CGB/AGB)
-				// mmu.memory[0xFF4C] = ??;
-				mmu.memory[0xFF4D] = 0x7E;
-				mmu.memory[0xFF4F] = 0xFE;
-				mmu.memory[0xFF51] = 0xFF;
-				mmu.memory[0xFF52] = 0xFF;
-				mmu.memory[0xFF53] = 0xFF;
-				mmu.memory[0xFF54] = 0xFF;
-				mmu.memory[0xFF55] = 0xFF;
-				mmu.memory[0xFF56] = 0x3E;
-				// mmu.memory[0xFF68] = ??;
-				// mmu.memory[0xFF69] = ??;
-				// mmu.memory[0xFF6A] = ??;
-				// mmu.memory[0xFF6B] = ??;
-				mmu.memory[0xFF70] = 0xF8;
 				mmu.memory[0xFFFF] = 0x00;
+
+				// CGB registers
+				mmu.memory[0xFF4C] = is_cgb_system ? 0x00 : 0x04;
+				mmu.memory[0xFF4D] = 0x00;
+				mmu.memory[0xFF56] = 0x00;
+				mmu.memory[0xFF6C] = 0x00;
+				mmu.memory[0xFF70] = 0x00;
+				mmu.memory[0xFF72] = 0x00;
+				mmu.memory[0xFF73] = 0x00;
+				mmu.memory[0xFF74] = 0x00;
+				mmu.memory[0xFF75] = 0x00;
 			}
 		}
 
@@ -458,6 +491,12 @@ namespace Limeboy
 			timer.step();
 			cpu.step();
 			ppu.step();
+			apu.step();
+
+			if (is_cgb_doubleSpeed) {
+				timer.step();
+				cpu.step();
+			}
 
 			// Unload boot ROM if needed to allow space for interrupt vectors
 			if (mmu.bootrom_active && cpu.PC >= 0x100)
@@ -531,9 +570,14 @@ namespace Limeboy
 					switch (mmu.rom[0x0147])
 					{
 						default: printf("Loaded ROM"); break;
-						case 0x00: printf("Loaded unmapped ROM"); break;
-						case 0x08: printf("Loaded unmapped ROM+RAM"); break;
-						case 0x09: printf("Loaded unmapped ROM+RAM+Battery"); break;
+						case 0x00: memcpy(&MMU::memory[0x0000], &MMU::rom[0x0000], 0x8000);
+								   printf("Loaded unmapped ROM"); break;
+						case 0x08: memcpy(&MMU::memory[0x0000], &MMU::rom[0x0000], 0x8000);
+								   memcpy(&MMU::memory[0xA000], &MMU::ram[0x0000], 0x2000);
+								   printf("Loaded unmapped ROM+RAM"); break;
+						case 0x09: memcpy(&MMU::memory[0x0000], &MMU::rom[0x0000], 0x8000);
+								   memcpy(&MMU::memory[0xA000], &MMU::ram[0x0000], 0x2000);
+								   printf("Loaded unmapped ROM+RAM+Battery"); break;
 						case 0x01: mmu.mbc1 = MMU::MBC1(); printf("Loaded MBC1 ROM"); break;
 						case 0x02: mmu.mbc1 = MMU::MBC1(); printf("Loaded MBC1 ROM+RAM"); break;
 						case 0x03: mmu.mbc1 = MMU::MBC1(); printf("Loaded MBC1 ROM+RAM+Battery"); break;

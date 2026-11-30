@@ -137,8 +137,6 @@ public:
 	};
 #endif
 
-static SDL_AudioDeviceID audio_device;
-
 int main(int argc, char** argv)
 {
     if (argc < 2)
@@ -185,16 +183,6 @@ int main(int argc, char** argv)
 			gameboy.load_file(0x0000, argv[2], true);
 		else
 			gameboy.reset();
-
-		// Init audio driver
-		SDL_InitSubSystem(SDL_INIT_AUDIO);
-		SDL_AudioSpec audio_spec = {0};
-		audio_spec.freq = 44100; // sampling rate
-		audio_spec.format = AUDIO_S16SYS; // sample format
-		audio_spec.channels = 1; // number of channels
-		audio_spec.samples = 4096; // buffer size
-		audio_spec.callback = NULL;
-		audio_device = SDL_OpenAudioDevice(NULL, 0, &audio_spec, NULL, 0);
 
 	#endif
 

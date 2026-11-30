@@ -544,6 +544,29 @@ namespace Limeboy
 			}
 		} ppu;
 
+		static inline struct APU
+		{
+			size_t cycles = 0;
+
+			int16_t samples[1024];
+			int sample_count = 0;
+
+			struct
+			{
+				bool halfVolume;
+				bool leftSound;
+				bool rightSound;
+				uint8_t timer;
+				int cycles;
+			} Ch_DMA[2];
+
+			APU();
+			~APU();
+
+			void step();
+			void reset();
+		} apu;
+
 		static inline struct Timers
 		{
 			uint16_t counter[4];
@@ -651,6 +674,7 @@ namespace Limeboy
 			bus.IO[0x089] = 0x02; // SOUNDBIAS
 
 			ppu.reset();
+			apu.reset();
 			timers.reset();
 
 			int data = 0;
@@ -699,6 +723,7 @@ namespace Limeboy
 
 			cpu.step();
 			ppu.step();
+			apu.step();
 			timers.step();
 		}
 

@@ -405,6 +405,15 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 			AGB::ppu.WINOBJ.color_special_effect = value & 0x2000;
 			break;
 
+		case 0x082:
+			AGB::apu.Ch_DMA[0].rightSound = value & 0x0100;
+			AGB::apu.Ch_DMA[0].leftSound = value & 0x0200;
+			AGB::apu.Ch_DMA[0].timer = value >> 10 & 1;
+			AGB::apu.Ch_DMA[1].rightSound = value & 0x1000;
+			AGB::apu.Ch_DMA[1].leftSound = value & 0x2000;
+			AGB::apu.Ch_DMA[1].timer = value >> 14 & 1;
+			break;
+
 		// DMAxCNT
 		// DMA is written from smallest (0xB0) to largest (0xB3), highest to lowest priority (DMA0->3).
 		// Word count+control are treated as a single 32-bit register

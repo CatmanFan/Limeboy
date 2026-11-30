@@ -25,6 +25,14 @@ uint8_t Limeboy::DMG::MMU::read8(uint16_t addr)
 			}
 			break;
 
+		case 0xFF4D:
+		case 0xFF6C:
+		case 0xFF70:
+			if (!DMG::is_cgb_system)
+				return 0xFF;
+			else
+				return memory[addr];
+
 		case 0xFF41:
 			if (LCDC & 0x80)
 				return memory[addr];
@@ -68,6 +76,76 @@ void Limeboy::DMG::MMU::write8(uint16_t addr, uint8_t value)
 {
 	switch (addr)
 	{
+		case 0xFF26: // Audio: AUDENA
+			memory[addr] = value;
+			if (!(value & 0x80))
+				memset(&memory[0xFF10], 0, 0x16);
+			break;
+
+		case 0xFF10: // Audio: AUD1SWEEP
+			if (memory[0xFF26] & 0x80)
+			{
+				memory[addr] = value;
+				// TO-DO
+			}
+			break;
+
+		case 0xFF11: // Audio: AUD1LEN
+		case 0xFF16: // Audio: AUD2LEN
+			if (memory[0xFF26] & 0x80)
+			{
+				memory[addr] = value;
+				bool is_SqCh2 = addr == 0xFF16;
+
+				DMG::APU::CH_Sq[is_SqCh2].duty_step_type = value >> 6 & 3;
+			}
+			break;
+
+		case 0xFF14: // Audio: AUD1HIGH
+		case 0xFF19: // Audio: AUD2HIGH
+			if (memory[0xFF26] & 0x80)
+			{
+				memory[addr] = value;
+				bool is_SqCh2 = addr == 0xFF19;
+
+				DMG::APU::CH_Sq[is_SqCh2].freq = ((memory[addr] & 0b111) << 8) | memory[addr-1];
+				DMG::APU::CH_Sq[is_SqCh2].freq = 131072 / (2048 - DMG::APU::CH_Sq[is_SqCh2].freq);
+
+				if (value & 0x80) // Trigger
+				{
+					DMG::APU::CH_Sq[is_SqCh2].length_timer = memory[is_SqCh2 ? 0xFF16 : 0xFF11] & 0x1F;
+
+					// Reset volume envelope
+					uint8_t AUDENV = memory[is_SqCh2 ? 0xFF17 : 0xFF12];
+					DMG::APU::CH_Sq[is_SqCh2].volume = AUDENV >> 4 & 0xF;
+					DMG::APU::CH_Sq[is_SqCh2].volume_increasingEnv = AUDENV >> 3 & 1;
+					DMG::APU::CH_Sq[is_SqCh2].volume_sweepRate = (AUDENV & 7) * 65536; // CPU frequency /= 64
+
+					// Set read-only ON bit in AUDENA
+					memory[0xFF26] |= (is_SqCh2 ? 0x02 : 0x01);
+				}
+			}
+			break;
+
+		case 0xFF12: // Audio: all other registers
+		case 0xFF13:
+		case 0xFF17:
+		case 0xFF18:
+		case 0xFF1A:
+		case 0xFF1B:
+		case 0xFF1C:
+		case 0xFF1D:
+		case 0xFF1E:
+		case 0xFF20:
+		case 0xFF21:
+		case 0xFF22:
+		case 0xFF23:
+		case 0xFF24:
+		case 0xFF25:
+			if (memory[0xFF26] & 0x80)
+				memory[addr] = value;
+			break;
+
 		case 0xFF01: // IO: SB (serial transfer data)
 			memory[addr] = value;
 			if (memory[0xFF02] == 0x81)
