@@ -57,9 +57,6 @@ bool Limeboy::AGB::PPU::OBJ::ObjAttr::draw(uint16_t &rgb555, int screen_x, int s
 
 bool Limeboy::AGB::PPU::BG::draw(uint16_t &rgb555, int screen_x, int screen_y)
 {
-	if (!visible)
-		return false;
-
 	switch (IO_DISPCNT & 0b111)
 	{
 		default:
@@ -132,44 +129,42 @@ bool Limeboy::AGB::PPU::BG::draw(uint16_t &rgb555, int screen_x, int screen_y)
 
 void Limeboy::AGB::PPU::draw(int x, int scanline)
 {
-	const int pos = (scanline * 240) + x;
-	bool drawn = false;
 	bool in_WinObj = false;
-	bool in_Win0 = x >= WIN[0].x1 && x < WIN[0].x2 && scanline >= WIN[0].y1 && scanline < WIN[0].y2;
-	bool in_Win1 = x >= WIN[1].x1 && x < WIN[1].x2 && scanline >= WIN[1].y1 && scanline < WIN[1].y2;
+	bool in_Win0 = x >= WIN[0].x1 && x < WIN[0].x2 && y_current >= WIN[0].y1 && y_current < WIN[0].y2;
+	bool in_Win1 = x >= WIN[1].x1 && x < WIN[1].x2 && y_current >= WIN[1].y1 && y_current < WIN[1].y2;
 
 	// Set to backdrop color, this is fallback for if every other layer is not visible.
 	uint16_t rgb555 = AGB::bus.PalRAM[0] | (AGB::bus.PalRAM[1] << 8);
 
-	for (int p = 0; p < 4 && !drawn; p++)
+	for (int p = 0; p < 4; p++)
 	{
 		// *****************
 		// OBJ
 		// *****************
-		for (int i = 0; i < 128; i++)
+		if (IO_DISPCNT_1 & 0x10)
 		{
-			if ((x & 0x1FF) >= (OBJ.attr[i].x & 0x1FF) && (x & 0x1FF) < ((OBJ.attr[i].x + OBJ.attr[i].w) & 0x1FF)
-			 && (scanline & 0xFF) >= (OBJ.attr[i].y & 0xFF) && (scanline & 0xFF) < ((OBJ.attr[i].y + OBJ.attr[i].h) & 0xFF))
+			for (int i = 0; i < 128; i++)
 			{
-				if (OBJ.attr[i].mode == OBJ::ObjAttr::ObjMode::Invisible) {
-					in_WinObj = true;
-					continue;
-				}
-
 				if (OBJ.attr[i].priority != p)
 					continue;
 
-				if (OBJ.attr[i].draw(rgb555, x,scanline))
-					goto end;
+				if ((x & 0x1FF) >= (OBJ.attr[i].x & 0x1FF) && (x & 0x1FF) < ((OBJ.attr[i].x + OBJ.attr[i].w) & 0x1FF)
+				 && (y_current & 0xFF) >= (OBJ.attr[i].y & 0xFF) && (y_current & 0xFF) < ((OBJ.attr[i].y + OBJ.attr[i].h) & 0xFF))
+				{
+					if (OBJ.attr[i].mode == OBJ::ObjAttr::ObjMode::Invisible)
+						in_WinObj = true;
+					else if (OBJ.attr[i].draw(rgb555, x,y_current))
+						goto end;
+				}
 			}
 		}
 
 		// *****************
 		// BG
 		// *****************
-		for (int bg = 0; bg < 4 && !drawn; bg++)
+		for (int bg = 0; bg < 4; bg++)
 		{
-			if (BG[bg].priority != p)
+			if (BG[bg].priority != p || !BG[bg].visible)
 				continue;
 
 			if (IO_DISPCNT_1 & 0xE0)
@@ -187,7 +182,7 @@ void Limeboy::AGB::PPU::draw(int x, int scanline)
 					continue;
 			}
 
-			if (BG[bg].draw(rgb555, x,scanline))
+			if (BG[bg].draw(rgb555, x,y_current))
 				goto end;
 		}
 	}
@@ -203,7 +198,7 @@ void Limeboy::AGB::PPU::draw(int x, int scanline)
 	g = (g << 7) / 181;
 	b = (b << 7) / 181;
 
-	lcd[pos] = (r << 24) | (g << 16) | (b << 8) | 0xFF;
+	lcd[(y_current * 240) + x] = (r << 24) | (g << 16) | (b << 8) | 0xFF;
 }
 
 void Limeboy::AGB::PPU::step()
@@ -217,7 +212,7 @@ void Limeboy::AGB::PPU::step()
 	{
 		// If Forced Blank bit is unset, draw current scanline
 		update_obj();
-		if ((IO_DISPCNT & 0x80) == 0 && y_current < 160 && !AGB::skip_frame) {
+		if ((IO_DISPCNT & 0x80) == 0 && y_current < 160) {
 			for (int x = 0; x < 240; x++)
 				draw(x, y_current);
 		}

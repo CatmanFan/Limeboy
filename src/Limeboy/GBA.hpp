@@ -142,6 +142,7 @@ namespace Limeboy
 				uint32_t addr;
 				bool filled;
 				enum ARM7TDMI_Instr type;
+				void (ARM7TDMI::*instr)(struct Pipeline &);
 			};
 
 			uint32_t register_read(int index, int pc_offset = 0);

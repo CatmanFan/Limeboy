@@ -152,7 +152,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldr_relpc(struct Pipeline &instr)
 	CPU_LOG(AGB::must_log, instr.addr, "LDR R%d,[PC,%02X]", Rd, instr.halfword & 0xFF);
 	uint32_t value = AGB::bus.read32(address & ~3); // force-align
 	// ... and rotate if misaligned
-	uint16_t amount = ((address & 3) << 3) & 31;
+	const uint8_t amount = (address & 3) << 3;
 	R[Rd] = (value >> amount) | (value << (32 - amount));
 
 	cycles += S_CYCLE(1) + N_CYCLE(1) + I_CYCLE(1);
@@ -191,7 +191,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_lsl_lsr_asr(struct Pipeline &instr)
 			CPU_LOG(AGB::must_log, instr.addr, "ASR R%d,R%d,#%d", Rd, Rs, Offset5);
 			if (Offset5 > 0) {
 				CPSR_FLAG(fC, result & (1 << (Offset5 - 1)));
-				for (uint8_t i = 0; i < Offset5; i++) result = (result >> 1) | (result & 0x80000000);
+				result = (result >> Offset5) | -((result & 0x80000000) >> Offset5);
 			} else {
 				CPSR_FLAG(fC, result & 0x80000000);
 				result = (result & 0x80000000) ? 0xFFFFFFFF : 0;
@@ -271,7 +271,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldr_str_reg(struct Pipeline &instr)
 			CPU_LOG(AGB::must_log, instr.addr, "LDR R%d,[R%d,R%d]", Rd, Rb, Ro);
 			uint32_t value = AGB::bus.read32(address & ~3); // force-align
 			// ... and rotate if misaligned
-			uint16_t amount = ((address & 3) << 3) & 31;
+			const uint8_t amount = (address & 3) << 3;
 			R[Rd] = (value >> amount) | (value << (32 - amount));
 		}
 
@@ -406,18 +406,17 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(struct Pipeline &instr)
 		memset(Rlist_log, 0, sizeof(Rlist_log));
 		for (int i = 0; i < 8; i++)
 		{
-			if (Rlist[i])
-			{
-				if (Rlist_log_comma) {
-					sprintf(Rlist_log + strlen(Rlist_log), ",");
-					Rlist_log_comma = false;
-				}
+			if (!Rlist[i]) continue;
 
-				sprintf(Rlist_log_first ? Rlist_log : Rlist_log + strlen(Rlist_log), "R%d", i);
-				set_bits++;
-				Rlist_log_comma = true;
-				Rlist_log_first = false;
+			if (Rlist_log_comma) {
+				sprintf(Rlist_log + strlen(Rlist_log), ",");
+				Rlist_log_comma = false;
 			}
+
+			sprintf(Rlist_log_first ? Rlist_log : Rlist_log + strlen(Rlist_log), "R%d", i);
+			set_bits++;
+			Rlist_log_comma = true;
+			Rlist_log_first = false;
 		}
 	}
 
@@ -434,12 +433,11 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(struct Pipeline &instr)
 
 		for (int i = 0; i < 8; i++)
 		{
-			if (Rlist[i])
-			{
-				R[i] = AGB::bus.read32(address & ~3); // force-align
-				address += 4;
-				s_cycles++;
-			}
+			if (!Rlist[i]) continue;
+
+			R[i] = AGB::bus.read32(address & ~3); // force-align
+			address += 4;
+			s_cycles++;
 		}
 
 		if (R_bit)
@@ -453,7 +451,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(struct Pipeline &instr)
 
 		if (address_end != address)
 		{
-			printf("[ARMv4:%08X] POP address mismatch\n", instr.addr);
+			printf("[ARMv4:%08X] POP address mismatch\n", (unsigned int)instr.addr);
 			assert(0);
 		}
 		register_set(SP, address_end);
@@ -470,12 +468,11 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(struct Pipeline &instr)
 
 		for (int i = 0; i < 8; i++)
 		{
-			if (Rlist[i])
-			{
-				AGB::bus.write32(address & ~3, R[i]); // force-align
-				address += 4;
-				s_cycles++;
-			}
+			if (!Rlist[i]) continue;
+
+			AGB::bus.write32(address & ~3, R[i]); // force-align
+			address += 4;
+			s_cycles++;
 		}
 
 		if (R_bit)
@@ -487,7 +484,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(struct Pipeline &instr)
 
 		if (address_end != address - 4)
 		{
-			printf("[ARMv4:%08X] PUSH address mismatch\n", instr.addr);
+			printf("[ARMv4:%08X] PUSH address mismatch\n", (unsigned int)instr.addr);
 			assert(0);
 		}
 		register_set(SP, register_read(SP) - 4 * (set_bits + R_bit));
@@ -612,10 +609,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(struct Pipeline &instr)
 			}
 			else if (shift > 0)
 			{
-				for (uint8_t i = 0; i < shift; i++) {
-					CPSR_FLAG(fC, R[Rd] & 1)
-					R[Rd] = (R[Rd] >> 1) | (R[Rd] & 0x80000000);
-				}
+				CPSR_FLAG(fC, R[Rd] & (1 << (shift - 1)))
+				R[Rd] = (R[Rd] >> shift) | -((R[Rd] & 0x80000000) >> shift);
 			}
 
 			CPSR_FLAG(fN, R[Rd] & 0x80000000)
@@ -785,18 +780,17 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldm_stm(struct Pipeline &instr)
 		memset(Rlist_log, 0, sizeof(Rlist_log));
 		for (int i = 0; i < 8; i++)
 		{
-			if (Rlist[i])
-			{
-				if (Rlist_log_comma) {
-					sprintf(Rlist_log + strlen(Rlist_log), ",");
-					Rlist_log_comma = false;
-				}
+			if (!Rlist[i]) continue;
 
-				sprintf(Rlist_log_first ? Rlist_log : Rlist_log + strlen(Rlist_log), "R%d", i);
-				set_bits++;
-				Rlist_log_comma = true;
-				Rlist_log_first = false;
+			if (Rlist_log_comma) {
+				sprintf(Rlist_log + strlen(Rlist_log), ",");
+				Rlist_log_comma = false;
 			}
+
+			sprintf(Rlist_log_first ? Rlist_log : Rlist_log + strlen(Rlist_log), "R%d", i);
+			set_bits++;
+			Rlist_log_comma = true;
+			Rlist_log_first = false;
 		}
 	}
 
@@ -811,17 +805,16 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldm_stm(struct Pipeline &instr)
 		{
 			for (int i = 0; i < 8; i++)
 			{
-				if (Rlist[i])
-				{
-					R[i] = AGB::bus.read32(address & ~3); // force-align
-					address += 4;
-					s_cycles++;
-				}
+				if (!Rlist[i]) continue;
+
+				R[i] = AGB::bus.read32(address & ~3); // force-align
+				address += 4;
+				s_cycles++;
 			}
 
 			if ((R[Rb] + (set_bits * 4) - 4) != address - 4)
 			{
-				printf("[ARMv4:%08X] LDMIA address mismatch\n", instr.addr);
+				printf("[ARMv4:%08X] LDMIA address mismatch\n", (unsigned int)instr.addr);
 				assert(0);
 			}
 
@@ -845,25 +838,24 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldm_stm(struct Pipeline &instr)
 		{
 			for (int i = 0; i < 8; i++)
 			{
-				if (Rlist[i])
-				{
-					uint32_t reg_data;
-					if (i == Rb)
-						reg_data = Rlist_first ? R[Rb] : R[Rb] + (set_bits * 4);
-					else
-						reg_data = R[i];
+				if (!Rlist[i]) continue;
 
-					AGB::bus.write32(address & ~3, reg_data); // force-align
-					address += 4;
+				uint32_t reg_data;
+				if (i == Rb)
+					reg_data = Rlist_first ? R[Rb] : R[Rb] + (set_bits * 4);
+				else
+					reg_data = R[i];
 
-					Rlist_first = false;
-					s_cycles++;
-				}
+				AGB::bus.write32(address & ~3, reg_data); // force-align
+				address += 4;
+
+				Rlist_first = false;
+				s_cycles++;
 			}
 
 			if ((R[Rb] + (set_bits * 4) - 4) != address - 4)
 			{
-				printf("[ARMv4:%08X] STMIA address mismatch\n", instr.addr);
+				printf("[ARMv4:%08X] STMIA address mismatch\n", (unsigned int)instr.addr);
 				assert(0);
 			}
 
@@ -951,9 +943,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldr_str_sp(struct Pipeline &instr)
 		CPU_LOG(AGB::must_log, instr.addr, "LDR R%d,[SP,#%d]", Rd, Word8);
 		uint32_t value = AGB::bus.read32(address & ~3); // force-align
 		// ... and rotate if misaligned
-		for (uint8_t i = 0; i < (address & 3); i++)
-			value = ((value & 0xFFFFFF00) >> 8) | ((value & 0xFF) << 24);
-		R[Rd] = value;
+		uint16_t amount = ((address & 3) << 3) & 31;
+		R[Rd] = (value >> amount) | (value << (32 - amount));
 
 		cycles += S_CYCLE(1) + N_CYCLE(1) + I_CYCLE(1);
 	}
