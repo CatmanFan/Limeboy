@@ -47,3 +47,24 @@ The following resources were used in the making of this project:
 * GB: Add FIFO emulation to PPU
 * GB: Fix instruction timing and HALT bug
 * GBA: Add Sound DMA and Game Pak DMA(?)
+* CGB implementation:
+   - [ ] APU: PCM_12 and PCM_34 registers for reading raw channel digital outputs.
+   - [ ] MMU: KEY0 register for DMG compatability mode.
+   - [X] MMU: KEY1 register for speed mode switching.
+   - [ ] MMU: VDMA (GDMA and HDMA).
+   - [ ] MMU: Other IO (infrared register, unknown registers).
+   - [ ] MMU: Work RAM banks and corresponding register.
+   - [ ] MMU: CGB bootrom implementation.
+   - [ ] MMU: OAM DMA clocked twice as fast during double speed mode.
+   - [ ] PPU: Extra VRAM bank and corresponding register.
+   - [ ] PPU: Background palette RAM and object palette RAM.
+   - [ ] PPU: Object priority mode with corresponding register, and CGB object priority.
+   - [ ] PPU: No OAM bug and no STAT write bug.
+   - [ ] PPU: BG/Win tile attributes with VRAM bank 1, x flip, y flip.
+   - [ ] PPU: Fetch from either VRAM bank depending on tile attributes from background or objects.
+   - [ ] PPU: Pixel shifter mixing logic for CGB mode.
+   - [ ] Timer: Implement the extra system clock bit edge detection that can be used to clock the APU frame sequencer based on the CPU speed mode.
+   - [X] Timer: Clocked twice as fast on double speed mode.
+   - [X] CPU: Obligatory STOP instruction implementation alteast for CPU speed mode switching.
+   - [X] CPU: Speed switching.
+   - [X] CPU: Clocked twice as fast during double speed mode.

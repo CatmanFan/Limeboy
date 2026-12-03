@@ -218,51 +218,30 @@ namespace Limeboy
 
 			PPU()
 			{
-				// 3DS Virtual Console (1)
-				palette.bg[0] = 0xceceadFF;
-				palette.obj1[0] = palette.obj0[0] = palette.bg[1] = 0xa5a58cFF;
-				palette.obj1[1] = palette.obj0[1] = palette.bg[2] = 0x6b6b52FF;
-				palette.obj1[2] = palette.obj0[2] = palette.bg[3] = 0x292919FF;
+				if (DMG::CGB.model)
+				{
+					palette.bg[0] = 0xFFFFFFFF;
+				}
+				else
+				{
+					// 3DS Virtual Console (1)
+					palette.bg[0] = 0xceceadFF;
+					palette.obj1[0] = palette.obj0[0] = palette.bg[1] = 0xa5a58cFF;
+					palette.obj1[1] = palette.obj0[1] = palette.bg[2] = 0x6b6b52FF;
+					palette.obj1[2] = palette.obj0[2] = palette.bg[3] = 0x292919FF;
 
-				// 3DS Virtual Console (2)
-				// palette.bg[0] = 0xbdff21FF;
-				// palette.obj1[0] = palette.obj0[0] = palette.bg[1] = 0x9cef29FF;
-				// palette.obj1[1] = palette.obj0[1] = palette.bg[2] = 0x5a8c42FF;
-				// palette.obj1[2] = palette.obj0[2] = palette.bg[3] = 0x4a4a4aFF;
+					// 3DS Virtual Console (2)
+					// palette.bg[0] = 0xbdff21FF;
+					// palette.obj1[0] = palette.obj0[0] = palette.bg[1] = 0x9cef29FF;
+					// palette.obj1[1] = palette.obj0[1] = palette.bg[2] = 0x5a8c42FF;
+					// palette.obj1[2] = palette.obj0[2] = palette.bg[3] = 0x4a4a4aFF;
 
-				// Greyscale (used by dmg-acid2)
-				// palette.bg[0] = 0xFFFFFFFF;
-				// palette.obj1[0] = palette.obj0[0] = palette.bg[1] = 0xAAAAAAFF;
-				// palette.obj1[1] = palette.obj0[1] = palette.bg[2] = 0x555555FF;
-				// palette.obj1[2] = palette.obj0[2] = palette.bg[3] = 0x000000FF;
-
-				// GBC palette 1
-				// palette.bg[0] = 0xFFFFFFFF;
-				// palette.bg[1] = 0x8B8CDEFF;
-				// palette.bg[2] = 0x53528CFF;
-				// palette.bg[3] = 0x000000FF;
-
-				// palette.obj0[0] = 0xFFAD63FF;
-				// palette.obj0[1] = 0x833100FF;
-				// palette.obj0[2] = 0x000000FF;
-
-				// palette.obj1[0] = 0xFF8584FF;
-				// palette.obj1[1] = 0x943A3AFF;
-				// palette.obj1[2] = 0x000000FF;
-
-				// GBC palette 2 (used by dmg-acid2)
-				// palette.bg[0] = 0xFFFFFFFF;
-				// palette.bg[1] = 0x7BFF30FF;
-				// palette.bg[2] = 0x0163C6FF;
-				// palette.bg[3] = 0x000000FF;
-
-				// palette.obj0[0] = 0xFF8584FF;
-				// palette.obj0[1] = 0x943A3AFF;
-				// palette.obj0[2] = 0x000000FF;
-
-				// palette.obj1[0] = 0xFF8584FF;
-				// palette.obj1[1] = 0x943A3AFF;
-				// palette.obj1[2] = 0x000000FF;
+					// Greyscale (used by dmg-acid2)
+					// palette.bg[0] = 0xFFFFFFFF;
+					// palette.obj1[0] = palette.obj0[0] = palette.bg[1] = 0xAAAAAAFF;
+					// palette.obj1[1] = palette.obj0[1] = palette.bg[2] = 0x555555FF;
+					// palette.obj1[2] = palette.obj0[2] = palette.bg[3] = 0x000000FF;
+				}
 			}
 		} ppu;
 
@@ -340,7 +319,7 @@ namespace Limeboy
 				}
 			} mbc1;
 
-			static inline uint8_t bootrom[0x100];
+			static inline std::vector<uint8_t> bootrom;
 			static inline bool bootrom_active;
 			static inline bool bootrom_loaded;
 
@@ -369,7 +348,7 @@ namespace Limeboy
 			MMU()
 			{
 				memset(memory, 0, sizeof(memory));
-				memset(bootrom, 0, sizeof(bootrom));
+				bootrom.clear();
 
 				bootrom_active = bootrom_loaded = false;
 			}
@@ -384,13 +363,18 @@ namespace Limeboy
 		~DMG() {}
 
 		static inline bool must_log = false;
-		static inline bool is_cgb_system = false;
-		static inline bool is_cgb_doubleSpeed = false;
+		static inline struct CGB
+		{
+			static inline bool model = false;
+			static inline bool doubleSpeed = false;
+		} CGB;
 		uint32_t *get_video() { return ppu.lcd; }
 
 		/// Simulates the reset routine of the CPU and clears other relevant parts.
 		void reset()
 		{
+			DMG::CGB.doubleSpeed = false;
+
 			cpu.reset();
 			mmu.reset();
 			timer.reset();
@@ -400,7 +384,7 @@ namespace Limeboy
 				// Simulate hand-off to cartridge ROM
 				// assume DMG (not DMG0) boot ROM
 
-				cpu.A = is_cgb_system ? 0x11 : 0x01;
+				cpu.A = DMG::CGB.model ? 0x11 : 0x01;
 				cpu.B = 0x00;
 				cpu.C = 0x13;
 				cpu.D = 0x00;
@@ -465,7 +449,7 @@ namespace Limeboy
 				mmu.memory[0xFFFF] = 0x00;
 
 				// CGB registers
-				mmu.memory[0xFF4C] = is_cgb_system ? 0x00 : 0x04;
+				mmu.memory[0xFF4C] = DMG::CGB.model ? 0x00 : 0x04;
 				mmu.memory[0xFF4D] = 0x00;
 				mmu.memory[0xFF56] = 0x00;
 				mmu.memory[0xFF6C] = 0x00;
@@ -493,13 +477,13 @@ namespace Limeboy
 			ppu.step();
 			apu.step();
 
-			if (is_cgb_doubleSpeed) {
+			if (DMG::CGB.doubleSpeed) {
 				timer.step();
 				cpu.step();
 			}
 
 			// Unload boot ROM if needed to allow space for interrupt vectors
-			if (mmu.bootrom_active && cpu.PC >= 0x100)
+			if (mmu.bootrom_active && cpu.PC >= mmu.bootrom.size())
 				mmu.bootrom_active = false;
 		}
 
@@ -517,10 +501,10 @@ namespace Limeboy
 				if (bootrom_fs.is_open())
 				{
 					bootrom_fs.seekg(0, std::ios::beg);
-					bootrom_fs.read((char*)mmu.bootrom, 0x100);
-					bootrom_fs.close();
+					std::vector<uint8_t> data((std::istreambuf_iterator<char>(bootrom_fs)), std::istreambuf_iterator<char>());
+					mmu.bootrom = data;
 
-					memcpy(mmu.memory, mmu.bootrom, sizeof(mmu.bootrom));
+					memcpy(mmu.memory, &mmu.bootrom[0], mmu.bootrom.size() * sizeof(uint8_t));
 					mmu.bootrom_loaded = true;
 				}
 			}

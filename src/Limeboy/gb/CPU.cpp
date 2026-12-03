@@ -10,6 +10,7 @@
 #define REG_IF					DMG::mmu.memory[0xFF0F]
 #define REG_IE					DMG::mmu.memory[0xFFFF]
 #define STAT					DMG::mmu.memory[0xFF41]
+#define KEY1					DMG::mmu.memory[0xFF4D]
 
 #include <stdarg.h>
 using namespace Limeboy;
@@ -127,7 +128,8 @@ void Limeboy::DMG::CPU::step()
 							if ((REG_IE & REG_IF) == 0)
 							{
 								// No interrupt pending
-								// This should read the second byte as an opcode but it is ignored
+
+								// STOP becomes two-byte. This should read the second byte as an opcode but it is ignored
 								EXTRAOP
 								EXTRAOP_END
 
@@ -137,19 +139,58 @@ void Limeboy::DMG::CPU::step()
 						}
 						else
 						{
-							// KEY1 speed switch not requested
-							// TO-DO
-
-							if ((REG_IE & REG_IF) == 0)
+							if (KEY1 & 1)
 							{
-								// No interrupt pending
-								// This should read the second byte as an opcode but it is ignored
-								EXTRAOP
-								EXTRAOP_END
-							}
+								// KEY1 speed switch requested
 
-							fSTOP = true;
-							mmu.memory[0xFF04] = 0; // reset DIV
+								if ((REG_IE & REG_IF) == 0)
+								{
+									// No interrupt pending
+
+									// STOP becomes two-byte. This should read the second byte as an opcode but it is ignored
+									EXTRAOP
+									EXTRAOP_END
+
+									fHALT = true; // Note: in this circumstance it is set to exit after 0x20000 T-cycles or if interrupt is triggered earlier
+									mmu.memory[0xFF04] = 0; // reset DIV
+
+									// Change CPU speed
+									KEY1 &= ~0x81;
+									DMG::CGB.doubleSpeed = !DMG::CGB.doubleSpeed;
+									if (DMG::CGB.doubleSpeed)
+										KEY1 |= 0x80;
+								}
+								else
+								{
+									// Interrupt pending
+									if (fIME)
+									{
+										mmu.memory[0xFF04] = 0; // reset DIV
+
+										// Change CPU speed
+										KEY1 &= ~0x81;
+										DMG::CGB.doubleSpeed = !DMG::CGB.doubleSpeed;
+										if (DMG::CGB.doubleSpeed)
+											KEY1 |= 0x80;
+									}
+								}
+							}
+							else
+							{
+								// KEY1 speed switch not requested
+
+								if ((REG_IE & REG_IF) == 0)
+								{
+									// No interrupt pending
+
+									// STOP becomes two-byte. This should read the second byte as an opcode but it is ignored
+									EXTRAOP
+									EXTRAOP_END
+								}
+
+								fSTOP = true;
+								mmu.memory[0xFF04] = 0; // reset DIV
+							}
 						}
 						break;
 					}

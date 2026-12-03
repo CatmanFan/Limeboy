@@ -28,7 +28,7 @@ uint8_t Limeboy::DMG::MMU::read8(uint16_t addr)
 		case 0xFF4D:
 		case 0xFF6C:
 		case 0xFF70:
-			if (!DMG::is_cgb_system)
+			if (!DMG::CGB.model)
 				return 0xFF;
 			else
 				return memory[addr];
@@ -49,7 +49,7 @@ uint8_t Limeboy::DMG::MMU::read8(uint16_t addr)
 					return 0xFF;
 			}
 
-			if (bootrom_active && addr < 0x100)
+			if (bootrom_active && addr < bootrom.size())
 				return bootrom[addr];
 
 			switch (rom[0x0147])
