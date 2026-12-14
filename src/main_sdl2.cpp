@@ -203,13 +203,10 @@ int main(int argc, char** argv)
 	#endif
 
 	FPS fps;
+	// Main loop
+	bool active = true; // Determines whether the emulator is running
+	bool throttled = true;
 	bool has_quit = false;
-	#ifdef AGB_MODE
-		bool throttled = true;
-	#else // DMG/CGB_MODE
-		bool throttled = true;
-	#endif
-
 	while (!has_quit)
 	{
         SDL_Event e;

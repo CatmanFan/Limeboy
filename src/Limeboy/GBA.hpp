@@ -7,6 +7,9 @@
 #include <cassert>
 #include <stdarg.h>
 
+// #define USE_SCHEDULER
+// #define SKIP_GBA_BIOS
+
 #include <vector>
 
 namespace Limeboy
@@ -182,7 +185,7 @@ namespace Limeboy
 			void thumb_ldrh_strh_ldrsh_ldrsb_reg(struct Pipeline &instr);
 			void thumb_ldrh_strh_imm(struct Pipeline &instr);
 
-			size_t cycles = 0;
+			int cycles = 0;
 			size_t pipeline_next_fetch;
 			bool pipeline_needs_flush;
 			struct Pipeline pipelines[3];
@@ -311,6 +314,39 @@ namespace Limeboy
 					R[15] += (CPSR & fT) ? 2 : 4;
 				}
 			}
+
+			#ifdef USE_SCHEDULER
+			int run(int polled_cycles)
+			{
+				do {
+					// Execute the three stages of the pipeline
+					execute();
+					fetch();
+					decode();
+
+					// Service IRQ
+					if (!pipeline_needs_flush && pipelines[0].filled && pipelines[1].filled)
+					{
+						uint16_t IE = (AGB::bus.IO[0x201] << 8) | AGB::bus.IO[0x200];
+						uint16_t IF = (AGB::bus.IO[0x203] << 8) | AGB::bus.IO[0x202];
+						if ((AGB::bus.IO[0x208] & 1) && (CPSR & fI) == 0 && (IF & IE) != 0)
+							cpu.call_exception(ExceptionIRQ);
+					}
+
+					if (pipeline_needs_flush)
+						flush_pipeline();
+					else
+					{
+						pipeline_next_fetch = (pipeline_next_fetch + 1) % 3;
+						R[15] += (CPSR & fT) ? 2 : 4;
+					}
+				} while (cycles < polled_cycles);
+
+				int executed_cycles = cycles;
+				cycles = 0;
+				return executed_cycles;
+			}
+			#endif
 		} cpu;
 
 		static inline struct MemBus
@@ -368,6 +404,7 @@ namespace Limeboy
 			static uint32_t read32(uint32_t addr, bool update_reg = true);
 
 			static void update_io(uint32_t addr);
+			static void update_oam(uint32_t addr);
 			static void write8(uint32_t addr, uint8_t value, bool update_reg = true);
 			static void write16(uint32_t addr, uint16_t value, bool update_reg = true);
 			static void write32(uint32_t addr, uint32_t value, bool update_reg = true);
@@ -382,7 +419,16 @@ namespace Limeboy
 			static inline struct BG
 			{
 				bool visible;
-				bool affine;
+				struct
+				{
+					bool enabled;
+					int16_t PA;
+					int16_t PB;
+					int16_t PC;
+					int16_t PD;
+					int32_t X;
+					int32_t Y;
+				} affine;
 				uint8_t priority;
 				bool mosaic;
 
@@ -398,7 +444,8 @@ namespace Limeboy
 				uint16_t offset_x;
 				uint16_t offset_y;
 
-				bool draw(uint16_t &rgb555, int screen_x, int screen_y);
+				void draw_scanline(int scanline);
+				uint16_t buffer[240*160];
 			} BG[4];
 
 			static inline struct OBJ
@@ -406,13 +453,19 @@ namespace Limeboy
 				bool visible;
 				struct ObjAttr
 				{
+					enum ObjType
+					{
+						Default = 0,
+						Affine = 1,
+						Hide = 2,
+						AffineDouble = 3
+					} type;
 					enum ObjMode
 					{
-						None = 0,
-						Affine = 1,
-						Invisible = 2,
-						AffineDouble = 3
-					} mode;
+						Normal = 0,
+						SemiTransparent = 1,
+						OBJWindow = 2,
+					} visibility;
 					int x;
 					int y;
 					int w;
@@ -423,13 +476,17 @@ namespace Limeboy
 
 					bool h_flip;
 					bool v_flip;
-					uint16_t tile_first_num;
+					uint16_t tileNum;
+					uint8_t matrixNum;
 
 					bool is_8bpp;
-					uint8_t palette_bank;
-
-					bool draw(uint16_t &rgb555, int screen_x, int screen_y);
+					int palBank;
 				} attr[128];
+
+				void draw_scanline(int scanline);
+				uint16_t buffer[240*160];
+				bool win[240];
+				int displayed[240];
 			} OBJ;
 
 			static inline struct Window
@@ -465,76 +522,7 @@ namespace Limeboy
 			{
 				for (int i = 0; i < 240*160; i++)
 					lcd[i] = 0x000000FF;
-			}
 
-			void update_obj()
-			{
-				for (int i = 0; i < 128; i++)
-				{
-					int addr = i*8;
-
-					const uint16_t attr0 = AGB::bus.OAM[addr] | (AGB::bus.OAM[addr+1] << 8);
-					const uint16_t attr1 = AGB::bus.OAM[addr+2] | (AGB::bus.OAM[addr+3] << 8);
-					const uint16_t attr2 = AGB::bus.OAM[addr+4] | (AGB::bus.OAM[addr+5] << 8);
-					// const uint16_t attr3 = AGB::bus.OAM[addr+6] | (AGB::bus.OAM[addr+7] << 8);
-
-					OBJ.attr[i].y = attr0 & 0xFF;
-					OBJ.attr[i].mode = static_cast<OBJ::ObjAttr::ObjMode>((attr0 >> 8) & 3);
-					OBJ.attr[i].mosaic = (attr0 >> 12) & 1;
-					OBJ.attr[i].is_8bpp = (attr0 >> 13) & 1;
-
-					OBJ.attr[i].x = attr1 & 0x1FF;
-					OBJ.attr[i].h_flip = (attr1 >> 12) & 1;
-					OBJ.attr[i].v_flip = (attr1 >> 13) & 1;
-
-					uint8_t shape = (attr0 >> 14) & 3;
-					uint8_t size = (attr1 >> 14) & 3;
-					if (shape == 2)
-					{
-						if (size == 3) {
-							OBJ.attr[i].w = 32; OBJ.attr[i].h = 64;
-						} else if (size == 2) {
-							OBJ.attr[i].w = 16; OBJ.attr[i].h = 32;
-						} else if (size == 1) {
-							OBJ.attr[i].w = 8; OBJ.attr[i].h = 32;
-						} else {
-							OBJ.attr[i].w = 8; OBJ.attr[i].h = 16;
-						}
-					}
-					else if (shape == 1)
-					{
-						if (size == 3) {
-							OBJ.attr[i].w = 64; OBJ.attr[i].h = 32;
-						} else if (size == 2) {
-							OBJ.attr[i].w = 32; OBJ.attr[i].h = 16;
-						} else if (size == 1) {
-							OBJ.attr[i].w = 32; OBJ.attr[i].h = 8;
-						} else {
-							OBJ.attr[i].w = 16; OBJ.attr[i].h = 8;
-						}
-					}
-					else
-					{
-						if (size == 3)
-							OBJ.attr[i].w = OBJ.attr[i].h = 64;
-						else if (size == 2)
-							OBJ.attr[i].w = OBJ.attr[i].h = 32;
-						else if (size == 1)
-							OBJ.attr[i].w = OBJ.attr[i].h = 16;
-						else
-							OBJ.attr[i].w = OBJ.attr[i].h = 8;
-					}
-
-					OBJ.attr[i].tile_first_num = attr2 & 0x3FF;
-					OBJ.attr[i].priority = (attr2 >> 10) & 3;
-					OBJ.attr[i].palette_bank = (attr2 >> 12) & 0xF;
-				}
-			}
-
-			void draw(int x, int scanline);
-			void step();
-			void reset()
-			{
 				x_current = 0;
 				y_current = 0;
 
@@ -542,6 +530,25 @@ namespace Limeboy
 				BG[1] = {0};
 				BG[2] = {0};
 				BG[3] = {0};
+
+				// Default size
+				BG[0].map_w = BG[0].map_h = 256;
+				BG[1].map_w = BG[1].map_h = 256;
+				BG[2].map_w = BG[2].map_h = 256;
+				BG[3].map_w = BG[3].map_h = 256;
+			}
+
+			void draw_composite_scanline(int scanline);
+			void hBlank_start();
+			void hBlank_end();
+
+			inline void step()
+			{
+				x_current++;
+				if (x_current == 1006)
+					hBlank_start();
+				else if (x_current >= 1232)
+					hBlank_end();
 			}
 		} ppu;
 
@@ -560,6 +567,8 @@ namespace Limeboy
 				uint8_t timer;
 				int cycles;
 			} Ch_DMA[2];
+
+			std::vector<int8_t> PCM[2];
 
 			APU();
 			~APU();
@@ -588,7 +597,7 @@ namespace Limeboy
 				reload[0] = reload[1] = reload[2] = reload[3] = 0;
 			}
 
-			void increment(int i)
+			inline void increment(int i)
 			{
 				if (counter[i] == 0xFFFF)
 				{
@@ -605,7 +614,7 @@ namespace Limeboy
 				AGB::bus.write16(0x04000100 + (i << 2), counter[i], false);
 			}
 
-			void step()
+			inline void step()
 			{
 				for (int i = 0; i < 4; i++)
 				{
@@ -657,6 +666,7 @@ namespace Limeboy
 		}
 		static inline bool must_log = false;
 		static inline bool breakpoint = false;
+		static inline bool draw_frame = true;
 
 		void reset()
 		{
@@ -674,7 +684,7 @@ namespace Limeboy
 			bus.IO[0x130] = bus.IO[0x131] = 0xFF; // KEYINPUT
 			bus.IO[0x089] = 0x02; // SOUNDBIAS
 
-			ppu.reset();
+			ppu = PPU();
 			apu.reset();
 			timers.reset();
 
@@ -684,11 +694,13 @@ namespace Limeboy
 			if (data > 0)
 			{
 				// skip BIOS boot sequence
-				// cpu.R[15] = 0x08000000;
-				// cpu.R[13] = 0x03007F00;
-				// cpu.R13_irq = 0x03007FA0;
-				// cpu.R13_svc = 0x03007FE0;
-				// bus.IO[0x300] = 0x01; // POSTFLG
+				#ifdef SKIP_GBA_BIOS
+				cpu.R[15] = 0x08000000;
+				cpu.R[13] = 0x03007F00;
+				cpu.R13_irq = 0x03007FA0;
+				cpu.R13_svc = 0x03007FE0;
+				bus.IO[0x300] = 0x01; // POSTFLG
+				#endif
 			}
 		}
 
@@ -696,6 +708,14 @@ namespace Limeboy
 		{
 			breakpoint = false;
 
+			cpu.step();
+			ppu.step();
+			// apu.step();
+			timers.step();
+		}
+
+		void run_frame()
+		{
 			// Update button key bits
 			uint16_t btns = 0xFFFF;
 			if (pad.a) btns &= ~0x0001;
@@ -722,18 +742,33 @@ namespace Limeboy
 					bus.IO[0x201] |= 0x10;
 			}
 
-			cpu.step();
-			ppu.step();
-			apu.step();
-			timers.step();
-		}
-
-		void run_frame()
-		{
+			#ifdef USE_SCHEDULER
+			int cycles_to_hBlankStart = 1006;
+			int cycles_to_hBlankEnd = 1232;
+			for (int line = 0; line < 228;)
+			{
+				int cycles_polled = std::min(cycles_to_hBlankStart, cycles_to_hBlankEnd);
+				cpu.run(cycles_polled);
+				cycles_to_hBlankStart -= cycles_polled;
+				cycles_to_hBlankEnd -= cycles_polled;
+				if (cycles_to_hBlankStart <= 0)
+				{
+					ppu.hBlank_start();
+					cycles_to_hBlankStart += 1232;
+				}
+				if (cycles_to_hBlankEnd <= 0)
+				{
+					ppu.hBlank_end();
+					cycles_to_hBlankEnd += 1232;
+					line++;
+				}
+			}
+			#else
 			for (int i = 0; i < 280896; i++) {
 				step();
 				if (breakpoint) return;
 			}
+			#endif
 		}
 
 		void load_file(uint32_t addr, const char* path)

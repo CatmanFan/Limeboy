@@ -275,8 +275,8 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 		// DISPCNT
 		case 0x000:
 		{
-			AGB::ppu.BG[2].affine = (value & 3) >= 1;
-			AGB::ppu.BG[3].affine = (value & 3) == 2;
+			AGB::ppu.BG[2].affine.enabled = (value & 3) >= 1;
+			AGB::ppu.BG[3].affine.enabled = (value & 3) == 2;
 			AGB::ppu.BG[0].visible = value & 0x0100;
 			AGB::ppu.BG[1].visible = value & 0x0200;
 			AGB::ppu.BG[2].visible = value & 0x0400;
@@ -296,33 +296,59 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 		{
 			uint8_t i = (addr - 0x008) >> 1;
 
-			AGB::ppu.BG[i].priority = value & 3;
-			AGB::ppu.BG[i].tile_block = value >> 2 & 3;
-			AGB::ppu.BG[i].mosaic = value & 0x0040;
-			AGB::ppu.BG[i].is_8bpp = value & 0x0080;
-			AGB::ppu.BG[i].map_block = value >> 8 & 0x1F;
-			AGB::ppu.BG[i].wraparound = value & 0x2000;
+			AGB::ppu.BG[i].priority = value & 0b11;
+			AGB::ppu.BG[i].tile_block = value >> 2 & 0b11;
+			AGB::ppu.BG[i].mosaic = value >> 6 & 1;
+			AGB::ppu.BG[i].is_8bpp = value >> 7 & 1;
+			AGB::ppu.BG[i].map_block = value >> 8 & 0b11111;
+			AGB::ppu.BG[i].wraparound = value >> 13 & 1;
 
-			switch (value >> 14 & 3)
+			uint8_t size = value >> 14 & 3;
+			if (AGB::ppu.BG[i].affine.enabled)
 			{
-				default:
-				case 0:
-					AGB::ppu.BG[i].map_w = AGB::ppu.BG[i].map_h = 256;
-					break;
+				switch (size)
+				{
+					default:
+					case 0:
+						AGB::ppu.BG[i].map_w = AGB::ppu.BG[i].map_h = 128;
+						break;
 
-				case 1:
-					AGB::ppu.BG[i].map_w = 512;
-					AGB::ppu.BG[i].map_h = 256;
-					break;
+					case 1:
+						AGB::ppu.BG[i].map_w = AGB::ppu.BG[i].map_h = 256;
+						break;
 
-				case 2:
-					AGB::ppu.BG[i].map_w = 256;
-					AGB::ppu.BG[i].map_h = 512;
-					break;
+					case 2:
+						AGB::ppu.BG[i].map_w = AGB::ppu.BG[i].map_h = 512;
+						break;
 
-				case 3:
-					AGB::ppu.BG[i].map_w = AGB::ppu.BG[i].map_h = 512;
-					break;
+					case 3:
+						AGB::ppu.BG[i].map_w = AGB::ppu.BG[i].map_h = 1024;
+						break;
+				}
+			}
+			else
+			{
+				switch (size)
+				{
+					default:
+					case 0:
+						AGB::ppu.BG[i].map_w = AGB::ppu.BG[i].map_h = 256;
+						break;
+
+					case 1:
+						AGB::ppu.BG[i].map_w = 512;
+						AGB::ppu.BG[i].map_h = 256;
+						break;
+
+					case 2:
+						AGB::ppu.BG[i].map_w = 256;
+						AGB::ppu.BG[i].map_h = 512;
+						break;
+
+					case 3:
+						AGB::ppu.BG[i].map_w = AGB::ppu.BG[i].map_h = 512;
+						break;
+				}
 			}
 			break;
 		}
@@ -348,6 +374,22 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 			AGB::ppu.BG[i].offset_y = value;
 			break;
 		}
+
+		// BG2Px, BG2X, BG2Y
+		case 0x020: AGB::ppu.BG[2].affine.PA = value; break;
+		case 0x022: AGB::ppu.BG[2].affine.PB = value; break;
+		case 0x024: AGB::ppu.BG[2].affine.PC = value; break;
+		case 0x026: AGB::ppu.BG[2].affine.PD = value; break;
+		case 0x028: AGB::ppu.BG[2].affine.X = value | (IO[addr+2] << 16) | (IO[addr+3] << 24); break;
+		case 0x02C: AGB::ppu.BG[2].affine.Y = value | (IO[addr+2] << 16) | (IO[addr+3] << 24); break;
+
+		// BG3Px, BG3X, BG3Y
+		case 0x030: AGB::ppu.BG[3].affine.PA = value; break;
+		case 0x032: AGB::ppu.BG[3].affine.PB = value; break;
+		case 0x034: AGB::ppu.BG[3].affine.PC = value; break;
+		case 0x036: AGB::ppu.BG[3].affine.PD = value; break;
+		case 0x038: AGB::ppu.BG[3].affine.X = value | (IO[addr+2] << 16) | (IO[addr+3] << 24); break;
+		case 0x03C: AGB::ppu.BG[3].affine.Y = value | (IO[addr+2] << 16) | (IO[addr+3] << 24); break;
 
 		// WINxH
 		case 0x040:
@@ -459,6 +501,76 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 			break;
 		}
 	}
+}
+
+void Limeboy::AGB::MemBus::update_oam(uint32_t addr)
+{
+	addr &= ~0x07;
+	int i = addr >> 3;
+
+	const uint16_t attr0 = AGB::bus.OAM[addr] | (AGB::bus.OAM[addr+1] << 8);
+	const uint16_t attr1 = AGB::bus.OAM[addr+2] | (AGB::bus.OAM[addr+3] << 8);
+	const uint16_t attr2 = AGB::bus.OAM[addr+4] | (AGB::bus.OAM[addr+5] << 8);
+	// const uint16_t attr3 = AGB::bus.OAM[addr+6] | (AGB::bus.OAM[addr+7] << 8);
+
+	AGB::ppu.OBJ.attr[i].y = attr0 & 0xFF;
+	AGB::ppu.OBJ.attr[i].type = static_cast<AGB::PPU::OBJ::ObjAttr::ObjType>((attr0 >> 8) & 3);
+	AGB::ppu.OBJ.attr[i].visibility = static_cast<AGB::PPU::OBJ::ObjAttr::ObjMode>((attr0 >> 10) & 3);
+	AGB::ppu.OBJ.attr[i].mosaic = (attr0 >> 10) & 1;
+	AGB::ppu.OBJ.attr[i].mosaic = (attr0 >> 12) & 1;
+	AGB::ppu.OBJ.attr[i].is_8bpp = (attr0 >> 13) & 1;
+
+	AGB::ppu.OBJ.attr[i].x = attr1 & 0x1FF;
+	// Flip V/H is ignored with affine bit
+	if (attr0 & 0x0100) {
+		AGB::ppu.OBJ.attr[i].matrixNum = (attr1 >> 9) & 0x1F;
+	}
+	else {
+		AGB::ppu.OBJ.attr[i].h_flip = (attr1 >> 12) & 1;
+		AGB::ppu.OBJ.attr[i].v_flip = (attr1 >> 13) & 1;
+	}
+
+	uint8_t shape = (attr0 >> 14) & 3;
+	uint8_t size = (attr1 >> 14) & 3;
+	if (shape == 2)
+	{
+		if (size == 3) {
+			AGB::ppu.OBJ.attr[i].w = 32; AGB::ppu.OBJ.attr[i].h = 64;
+		} else if (size == 2) {
+			AGB::ppu.OBJ.attr[i].w = 16; AGB::ppu.OBJ.attr[i].h = 32;
+		} else if (size == 1) {
+			AGB::ppu.OBJ.attr[i].w = 8; AGB::ppu.OBJ.attr[i].h = 32;
+		} else {
+			AGB::ppu.OBJ.attr[i].w = 8; AGB::ppu.OBJ.attr[i].h = 16;
+		}
+	}
+	else if (shape == 1)
+	{
+		if (size == 3) {
+			AGB::ppu.OBJ.attr[i].w = 64; AGB::ppu.OBJ.attr[i].h = 32;
+		} else if (size == 2) {
+			AGB::ppu.OBJ.attr[i].w = 32; AGB::ppu.OBJ.attr[i].h = 16;
+		} else if (size == 1) {
+			AGB::ppu.OBJ.attr[i].w = 32; AGB::ppu.OBJ.attr[i].h = 8;
+		} else {
+			AGB::ppu.OBJ.attr[i].w = 16; AGB::ppu.OBJ.attr[i].h = 8;
+		}
+	}
+	else
+	{
+		if (size == 3)
+			AGB::ppu.OBJ.attr[i].w = AGB::ppu.OBJ.attr[i].h = 64;
+		else if (size == 2)
+			AGB::ppu.OBJ.attr[i].w = AGB::ppu.OBJ.attr[i].h = 32;
+		else if (size == 1)
+			AGB::ppu.OBJ.attr[i].w = AGB::ppu.OBJ.attr[i].h = 16;
+		else
+			AGB::ppu.OBJ.attr[i].w = AGB::ppu.OBJ.attr[i].h = 8;
+	}
+
+	AGB::ppu.OBJ.attr[i].tileNum = attr2 & 0x3FF;
+	AGB::ppu.OBJ.attr[i].priority = (attr2 >> 10) & 3;
+	AGB::ppu.OBJ.attr[i].palBank = attr2 >> 12;
 }
 
 void Limeboy::AGB::MemBus::write8(uint32_t addr, uint8_t value, bool update_reg)
@@ -575,6 +687,9 @@ void Limeboy::AGB::MemBus::write16(uint32_t addr, uint16_t value, bool update_re
 			addr &= 0x3FF;
 			OAM[addr] = value & 0xFF;
 			OAM[addr+1] = value >> 8;
+
+			if (((addr & 7) == 0x04 || (addr & 7) == 0x06) && update_reg)
+				update_oam(addr);
 			break;
 
 		default:
@@ -656,6 +771,9 @@ void Limeboy::AGB::MemBus::write32(uint32_t addr, uint32_t value, bool update_re
 			OAM[addr+1] = value >> 8 & 0xFF;
 			OAM[addr+2] = value >> 16 & 0xFF;
 			OAM[addr+3] = value >> 24 & 0xFF;
+
+			if ((addr & 7) == 0x04 && update_reg)
+				update_oam(addr);
 			break;
 
 		default:

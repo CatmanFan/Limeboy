@@ -18,10 +18,31 @@ static int SDL_audio_device = 0;
 
 void Limeboy::AGB::APU::step()
 {
-	if (AGB::timers.counter[Ch_DMA[0].timer] == 0xFFFF && AGB::bus.DMA[1].timing_mode == 3 && (AGB::bus.DMA[1].dest_addr == 0x040000A0 || AGB::bus.DMA[1].dest_addr == 0x040000A4))
-		AGB::bus.dma_call(1);
-	if (AGB::timers.counter[Ch_DMA[1].timer] == 0xFFFF && AGB::bus.DMA[2].timing_mode == 3 && (AGB::bus.DMA[2].dest_addr == 0x040000A0 || AGB::bus.DMA[2].dest_addr == 0x040000A4))
-		AGB::bus.dma_call(2);
+
+	if (cycles++ >= AGB_CPU_RATE / OUTPUT_SAMPLE_RATE)
+	{
+		cycles = 0;
+
+		if (PCM[0].size() > 0)
+		{
+			samples[sample_count] = samples[sample_count+1] = PCM[0][0];
+			if (samples[sample_count] || samples[sample_count+1])
+				sample_count+=2;
+
+			PCM[0].clear();
+		}
+
+		#ifdef __3DS__
+			// 3DS Audio Driver (to-do)
+		#else
+			// Assume SDL2
+			if (sample_count >= 512)
+			{
+				SDL_QueueAudio(SDL_audio_device, &samples[0], 512 * sizeof(int16_t));
+				sample_count = 0;
+			}
+		#endif
+	}
 }
 
 void Limeboy::AGB::APU::reset()
