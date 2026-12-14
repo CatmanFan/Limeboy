@@ -11,7 +11,7 @@
 
 #include "Limeboy/Limeboy.hpp"
 
-// #define AGB_MODE
+#define AGB_MODE
 
 class FPS
 {
@@ -153,8 +153,8 @@ int main(int argc, char* argv[])
 		if (access("sdmc:/3ds/Limeboy/gba/rom.gba", F_OK) == 0)
 			gba.load_file(0x08000000, "sdmc:/3ds/Limeboy/gba/rom.gba");
 
-		if (access("sdmc:/3ds/Limeboy/gba/bootrom.bin", F_OK) == 0)
-			gba.load_file(0x00000000, "sdmc:/3ds/Limeboy/gba/bootrom.bin");
+		if (access("sdmc:/3ds/Limeboy/gba/bios.bin", F_OK) == 0)
+			gba.load_file(0x00000000, "sdmc:/3ds/Limeboy/gba/bios.bin");
 		gba.reset();
 
 		EmulatorWindow display(240, 160);
@@ -196,16 +196,16 @@ int main(int argc, char* argv[])
 			if (kDown & KEY_ZL)
 				gba.reset();
 
-			gba.set_keypad_input(0x001, kHeld & KEY_A);
-			gba.set_keypad_input(0x002, kHeld & KEY_B);
-			gba.set_keypad_input(0x004, kHeld & KEY_SELECT);
-			gba.set_keypad_input(0x008, kHeld & KEY_START);
-			gba.set_keypad_input(0x010, kHeld & KEY_RIGHT);
-			gba.set_keypad_input(0x020, kHeld & KEY_LEFT);
-			gba.set_keypad_input(0x040, kHeld & KEY_UP);
-			gba.set_keypad_input(0x080, kHeld & KEY_DOWN);
-			gba.set_keypad_input(0x100, kHeld & KEY_L);
-			gba.set_keypad_input(0x200, kHeld & KEY_R);
+			gba.pad.a = kHeld & KEY_A;
+			gba.pad.b = kHeld & KEY_B;
+			gba.pad.select = kHeld & KEY_SELECT;
+			gba.pad.start = kHeld & KEY_START;
+			gba.pad.right = kHeld & KEY_RIGHT;
+			gba.pad.left = kHeld & KEY_LEFT;
+			gba.pad.up = kHeld & KEY_UP;
+			gba.pad.down = kHeld & KEY_DOWN;
+			gba.pad.l = kHeld & KEY_L;
+			gba.pad.r = kHeld & KEY_R;
 			gba.run_frame();
 		#else // DMG/CGB_MODE
 			if (kDown & KEY_ZL)

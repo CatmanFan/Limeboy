@@ -4,7 +4,6 @@
 #include <filesystem>
 #include <vector>
 #include <thread>
-#include <chrono>
 
 #include <SDL2/SDL.h>
 #include "Limeboy/Limeboy.hpp"
@@ -12,40 +11,40 @@
 #define USE_IMGUI
 #define AGB_MODE
 
-class FPS
-{
-	int frames;
-	std::chrono::time_point<std::chrono::steady_clock> starttime;
-	float fps;
+#include <chrono>
+class FPSLimiter {
+  private:
+	static constexpr int64_t frameTime = 16666666;
 
-public:
-	void reset()
-	{
-		frames = 0;
-		fps = 0.0f;
-		starttime = std::chrono::steady_clock::now();
-	}
+  public:
+    explicit FPSLimiter() { reset(); }
+	bool active;
 
-	FPS()
-	{
-		reset();
-	}
+    void run() {
+        m_sleepTime = (m_frameTime - m_frameTimeDebt) - (std::chrono::high_resolution_clock::now().time_since_epoch().count() - m_startTime);
+        if (m_sleepTime > 0) {
+            std::this_thread::sleep_for(std::chrono::nanoseconds(m_sleepTime));
+        }
+        m_frameTimeDebt = (std::chrono::high_resolution_clock::now().time_since_epoch().count() - m_startTime) - (m_frameTime - m_frameTimeDebt);
+        m_startTime = std::chrono::high_resolution_clock::now().time_since_epoch().count();
+		active = true;
+    }
 
-	void update()
-	{
-		frames++;
-		const auto newtime = std::chrono::steady_clock::now();
-		const std::chrono::duration<double> timepassed = newtime - starttime;
-		if (timepassed.count() > 0.1)
-		{
-			fps = (double) frames / timepassed.count();
-			starttime = newtime;
-			frames = 0;
-		}
-	}
+    void reset() {
+        m_frameTime     = frameTime;
+        m_startTime     = std::chrono::high_resolution_clock::now().time_since_epoch().count();
+        m_sleepTime     = 0;
+        m_frameTimeDebt = 0;
+		active = false;
+    }
 
-	float get() { return fps; }
+  private:
+    int64_t m_frameTime;
+    int64_t m_startTime;
+    int64_t m_sleepTime;
+    int64_t m_frameTimeDebt;
 };
+static FPSLimiter fpsLimiter;
 
 #ifdef USE_IMGUI
 	#include "imgui.h"
@@ -114,7 +113,7 @@ public:
 				SDL_SetHint(SDL_HINT_RENDER_VSYNC, "1");
 
 				this->window = SDL_CreateWindow("Limeboy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 320, 288, SDL_WINDOW_RESIZABLE);
-				this->renderer = SDL_CreateRenderer(this->window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_TARGETTEXTURE);
+				this->renderer = SDL_CreateRenderer(this->window, -1, SDL_RENDERER_ACCELERATED | /*SDL_RENDERER_PRESENTVSYNC |*/ SDL_RENDERER_TARGETTEXTURE);
 			#ifdef AGB_MODE
 				this->texture = SDL_CreateTexture(this->renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STREAMING, 240, 160);
 			#else // DMG/CGB_MODE
@@ -188,8 +187,8 @@ int main(int argc, char** argv)
 
 	#ifdef USE_IMGUI
 		SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER);
-		window = SDL_CreateWindow("Limeboy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 480, SDL_WINDOW_RESIZABLE);
-		renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_ACCELERATED);
+		window = SDL_CreateWindow("Limeboy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 810, 400, SDL_WINDOW_RESIZABLE);
+		renderer = SDL_CreateRenderer(window, -1, /*SDL_RENDERER_PRESENTVSYNC |*/ SDL_RENDERER_ACCELERATED);
 		Init_ImGui();
 
 		#ifdef AGB_MODE
@@ -197,12 +196,12 @@ int main(int argc, char** argv)
 		#else // DMG/CGB_MODE
 			framebuffer = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STREAMING, 160, 144);
 		#endif
-		SDL_SetTextureScaleMode(framebuffer, SDL_ScaleModeBest);
+		// SDL_SetTextureScaleMode(framebuffer, SDL_ScaleModeBest);
+		SDL_SetTextureScaleMode(framebuffer, SDL_ScaleModeNearest);
 	#else
 		SDL screen;
 	#endif
 
-	FPS fps;
 	// Main loop
 	bool active = true; // Determines whether the emulator is running
 	bool throttled = true;
@@ -273,36 +272,27 @@ int main(int argc, char** argv)
         }
 
 		#ifdef AGB_MODE
-			static bool active = true;
+			static int frames_left = 0;
 			gba.must_log = !active;
-
 			if (active)
 			{
-				const auto time = std::chrono::steady_clock::now();
-
 				gba.run_frame();
-				if (gba.breakpoint) active = false;
 
+				if (gba.breakpoint) active = false;
 				#ifdef USE_IMGUI
 				SDL_UpdateTexture(framebuffer, NULL, gba.get_video(), 240*sizeof(uint32_t));
 				#endif
 
-				// Sleep until next frame polled (59.73 Hz)
+				// Sleep until next frame polled
 				if (throttled)
-				{
-					const std::chrono::duration<uint32_t, std::nano> t_duration = std::chrono::steady_clock::now() - time;
-					if (t_duration.count() < 16666666) std::this_thread::sleep_for(std::chrono::nanoseconds(16666666 - t_duration.count()));
-				}
-				fps.update();
+					fpsLimiter.run();
+				else if (fpsLimiter.active)
+					fpsLimiter.reset();
 			}
 		#else // DMG/CGB_MODE
-			static bool active = true;
 			gameboy.must_log = !active;
-
 			if (active)
 			{
-				const auto time = std::chrono::steady_clock::now();
-
 				gameboy.run_frame();
 
 				#ifdef USE_IMGUI
@@ -311,14 +301,11 @@ int main(int argc, char** argv)
 
 				// Sleep until next frame polled (59.73 Hz)
 				if (throttled)
-				{
-					const std::chrono::duration<uint32_t, std::nano> t_duration = std::chrono::steady_clock::now() - time;
-					if (t_duration.count() < 16666666) std::this_thread::sleep_for(std::chrono::nanoseconds(16666666 - t_duration.count()));
-				}
-				fps.update();
+					fpsLimiter.run();
+				else if (fpsLimiter.active)
+					fpsLimiter.reset();
 			}
 		#endif
-		if (!active) fps.reset();
 
 		#ifdef USE_IMGUI
 			// Start the Dear ImGui frame
@@ -327,15 +314,9 @@ int main(int argc, char** argv)
 			ImGui::NewFrame();
 
 			// Create the ImGui interface
-			ImGui::SetNextWindowPos(ImVec2(12,12), ImGuiCond_FirstUseEver);
+			ImGui::SetNextWindowPos(ImVec2(520,11));
 			ImGui::Begin(string_core.c_str(), NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize);
 				#ifdef AGB_MODE
-					static MemoryEditor mem_editor;
-					// mem_editor.DrawWindow("Memory Editor (IWRAM)", gba.bus.IWRAM, 0x8000);
-					// mem_editor.DrawWindow("Memory Editor (EWRAM)", gba.bus.EWRAM, 0x40000);
-					// mem_editor.DrawWindow("Memory Editor (VRAM)", gba.bus.VRAM, 0x18000);
-					mem_editor.DrawWindow("Memory Editor (IO)", gba.bus.IO, 0x3FE);
-
 					ImGui::Text("R0:   %08X   R1:   %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R0), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R1));
 					ImGui::Text("R2:   %08X   R3:   %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R2), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R3));
 					ImGui::Text("R4:   %08X   R5:   %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R4), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R5));
@@ -390,9 +371,7 @@ int main(int argc, char** argv)
 					ImGui::Separator();
 					ImGui::Text("IME:  %s  HALT: %s", gameboy.cpu.fIME ? "X" : " ", gameboy.cpu.fHALT ? "X" : " ");
 					ImGui::Text("STOP: %s  HANG: %s", gameboy.cpu.fSTOP ? "X" : " ", gameboy.cpu.fHANG ? "X" : " ");
-
-					// static MemoryEditor mem_editor;
-					// mem_editor.DrawWindow("Memory Editor", gameboy.mmu.memory, 0x10000);
+					ImGui::Text("2xCPU: %s", gameboy.CGB.doubleSpeed ? "X" : " ");
 
 					ImGui::Separator();
 				#endif
@@ -447,15 +426,24 @@ int main(int argc, char** argv)
 				}
 			ImGui::End();
 
-			ImGui::SetNextWindowPos(ImVec2(400,12), ImGuiCond_FirstUseEver);
+			/*static MemoryEditor mem_editor;
+			// mem_editor.DrawWindow("Memory Editor (IWRAM)", gba.bus.IWRAM, 0x8000);
+			// mem_editor.DrawWindow("Memory Editor (EWRAM)", gba.bus.EWRAM, 0x40000);
+			// mem_editor.DrawWindow("Memory Editor (VRAM)", gba.bus.VRAM, 0x18000);
+			mem_editor.DrawWindow("Memory Editor (IO)", gba.bus.IO, 0x3FE);*/
+
+			// static MemoryEditor mem_editor;
+			// mem_editor.DrawWindow("Memory Editor", gameboy.mmu.memory, 0x10000);
+
+			ImGui::SetNextWindowPos(ImVec2(13,11));
 			ImGui::Begin("PPU", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize);
 			#ifdef AGB_MODE
-				ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(240, 160));
+				ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(480, 320));
 			#else // DMG/CGB_MODE
-				ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(160, 144));
+				ImGui::Image((ImTextureID)(intptr_t)framebuffer, ImVec2(320, 288));
 			#endif
 			ImGui::Separator();
-			ImGui::Text("FPS: %.1f", fps.get());
+			ImGui::Text("FPS: %.1f", ImGui::GetIO().Framerate);
 			ImGui::End();
 
 			ImGui::EndFrame();
