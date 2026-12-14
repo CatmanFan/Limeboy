@@ -145,7 +145,6 @@ namespace Limeboy
 				uint32_t addr;
 				bool filled;
 				enum ARM7TDMI_Instr type;
-				void (ARM7TDMI::*instr)(struct Pipeline &);
 			};
 
 			uint32_t register_read(int index, int pc_offset = 0);
@@ -191,7 +190,6 @@ namespace Limeboy
 			struct Pipeline pipelines[3];
 
 			void fetch();
-			void decode();
 			void execute();
 			void flush_pipeline()
 			{
@@ -295,7 +293,7 @@ namespace Limeboy
 				// Execute the three stages of the pipeline
 				execute();
 				fetch();
-				decode();
+				// should decode here but is dummy
 
 				// Service IRQ
 				if (!pipeline_needs_flush && pipelines[0].filled && pipelines[1].filled)
@@ -310,7 +308,7 @@ namespace Limeboy
 					flush_pipeline();
 				else
 				{
-					pipeline_next_fetch = (pipeline_next_fetch + 1) % 3;
+					pipeline_next_fetch = pipeline_next_fetch == 2 ? 0 : pipeline_next_fetch+1;
 					R[15] += (CPSR & fT) ? 2 : 4;
 				}
 			}
@@ -322,7 +320,7 @@ namespace Limeboy
 					// Execute the three stages of the pipeline
 					execute();
 					fetch();
-					decode();
+					// should decode here but is dummy
 
 					// Service IRQ
 					if (!pipeline_needs_flush && pipelines[0].filled && pipelines[1].filled)
@@ -337,7 +335,7 @@ namespace Limeboy
 						flush_pipeline();
 					else
 					{
-						pipeline_next_fetch = (pipeline_next_fetch + 1) % 3;
+						pipeline_next_fetch = pipeline_next_fetch == 2 ? 0 : pipeline_next_fetch+1;
 						R[15] += (CPSR & fT) ? 2 : 4;
 					}
 				} while (cycles < polled_cycles);
@@ -466,6 +464,7 @@ namespace Limeboy
 						SemiTransparent = 1,
 						OBJWindow = 2,
 					} visibility;
+
 					int x;
 					int y;
 					int w;
@@ -518,10 +517,24 @@ namespace Limeboy
 				bool color_special_effect;
 			} WINOBJ;
 
-			PPU()
+			PPU() { reset(); }
+
+			void draw_composite_scanline(int scanline);
+			void hBlank_start();
+			void hBlank_end();
+
+			void step()
 			{
-				for (int i = 0; i < 240*160; i++)
-					lcd[i] = 0x000000FF;
+				x_current++;
+				if (x_current == 1006)
+					hBlank_start();
+				else if (x_current >= 1232)
+					hBlank_end();
+			}
+
+			void reset()
+			{
+				std::fill(lcd, lcd+(240*160), 0x000000FF);
 
 				x_current = 0;
 				y_current = 0;
@@ -536,19 +549,6 @@ namespace Limeboy
 				BG[1].map_w = BG[1].map_h = 256;
 				BG[2].map_w = BG[2].map_h = 256;
 				BG[3].map_w = BG[3].map_h = 256;
-			}
-
-			void draw_composite_scanline(int scanline);
-			void hBlank_start();
-			void hBlank_end();
-
-			inline void step()
-			{
-				x_current++;
-				if (x_current == 1006)
-					hBlank_start();
-				else if (x_current >= 1232)
-					hBlank_end();
 			}
 		} ppu;
 
@@ -588,59 +588,63 @@ namespace Limeboy
 			bool irq[4];
 			bool active[4];
 
+			Timers() { reset(); }
+
 			void reset()
 			{
 				active[0] = active[1] = active[2] = active[3] = false;
 				cycles[0] = cycles[1] = cycles[2] = cycles[3] = 0;
-				divisor[0] = divisor[1] = divisor[2] = divisor[3] = 1;
+				divisor[0] = divisor[1] = divisor[2] = divisor[3] = 16777216;
 				counter[0] = counter[1] = counter[2] = counter[3] = 0;
 				reload[0] = reload[1] = reload[2] = reload[3] = 0;
 			}
 
-			inline void increment(int i)
+			void step()
 			{
-				if (counter[i] == 0xFFFF)
-				{
-					// printf("[TM%d] Overflow\n", i);
-					counter[i] = reload[i];
-					overflowed[i] = true;
+				#define TIMER_INCREMENT(N, BIT)			if (counter[N] == 0xFFFF) \
+														{ \
+															counter[N] = reload[N]; \
+															overflowed[N] = true; \
+															if (irq[N]) AGB::bus.IO[0x202] |= BIT; \
+														} \
+														else \
+															counter[N]++; \
+														\
+														AGB::bus.write16(0x04000100 + (N << 2), counter[N], false);
 
-					if (irq[i])
-						AGB::bus.IO[0x202] |= (i == 3 ? 0x40 : i == 2 ? 0x20 : i == 1 ? 0x10 : 0x08);
+				#define TIMER_ADD_CYCLE(N, BIT)			cycles[N]++; \
+														if (cycles[N] >= divisor[N]) \
+														{ \
+															cycles[N] = 0; \
+															TIMER_INCREMENT(N, BIT); \
+														}
+
+				#define TIMER_COUNTUP_TIMING(A, B, BIT)	if (countup_timing[A] && overflowed[B]) \
+														{ \
+															TIMER_INCREMENT(A, BIT); \
+															overflowed[B] = false; \
+														} \
+														else { TIMER_ADD_CYCLE(A, BIT) }
+
+				if (active[0]) {
+					TIMER_ADD_CYCLE(0, 0x08)
 				}
-				else
-					counter[i]++;
 
-				AGB::bus.write16(0x04000100 + (i << 2), counter[i], false);
-			}
-
-			inline void step()
-			{
-				for (int i = 0; i < 4; i++)
-				{
-					if (!active[i])
-						continue;
-
-					if (i > 0 && overflowed[i - 1] && countup_timing[i])
-					{
-						increment(i);
-						overflowed[i - 1] = false;
-					}
-					else
-					{
-						cycles[i]++;
-						if (cycles[i] >= 16777216/divisor[i])
-						{
-							cycles[i] = 0;
-							increment(i);
-						}
-					}
+				if (active[1]) {
+					TIMER_COUNTUP_TIMING(1, 0, 0x10)
 				}
-			}
 
-			Timers()
-			{
-				reset();
+				if (active[2]) {
+					TIMER_COUNTUP_TIMING(2, 1, 0x20)
+				}
+
+				if (active[3]) {
+					TIMER_COUNTUP_TIMING(3, 2, 0x40)
+				}
+
+				#undef TIMER_INCREMENT
+				#undef TIMER_ADD_CYCLE
+				#undef TIMER_COUNTUP_TIMING
 			}
 		} timers;
 
@@ -661,12 +665,8 @@ namespace Limeboy
 		} pad;
 
 		/** Main **/
-		AGB()
-		{
-		}
 		static inline bool must_log = false;
-		static inline bool breakpoint = false;
-		static inline bool draw_frame = true;
+		AGB() { }
 
 		void reset()
 		{
@@ -684,30 +684,28 @@ namespace Limeboy
 			bus.IO[0x130] = bus.IO[0x131] = 0xFF; // KEYINPUT
 			bus.IO[0x089] = 0x02; // SOUNDBIAS
 
-			ppu = PPU();
+			ppu.reset();
 			apu.reset();
 			timers.reset();
 
+			#ifdef SKIP_GBA_BIOS
 			int data = 0;
 			for (int i = 0; i < 256; i++)
 				data += bus.FlashROM[i];
 			if (data > 0)
 			{
 				// skip BIOS boot sequence
-				#ifdef SKIP_GBA_BIOS
 				cpu.R[15] = 0x08000000;
 				cpu.R[13] = 0x03007F00;
 				cpu.R13_irq = 0x03007FA0;
 				cpu.R13_svc = 0x03007FE0;
 				bus.IO[0x300] = 0x01; // POSTFLG
-				#endif
 			}
+			#endif
 		}
 
 		void step()
 		{
-			breakpoint = false;
-
 			cpu.step();
 			ppu.step();
 			// apu.step();
@@ -747,10 +745,9 @@ namespace Limeboy
 			int cycles_to_hBlankEnd = 1232;
 			for (int line = 0; line < 228;)
 			{
-				int cycles_polled = std::min(cycles_to_hBlankStart, cycles_to_hBlankEnd);
-				cpu.run(cycles_polled);
-				cycles_to_hBlankStart -= cycles_polled;
-				cycles_to_hBlankEnd -= cycles_polled;
+				int cycles = cpu.run(std::min(cycles_to_hBlankStart, cycles_to_hBlankEnd));
+				cycles_to_hBlankStart -= cycles;
+				cycles_to_hBlankEnd -= cycles;
 				if (cycles_to_hBlankStart <= 0)
 				{
 					ppu.hBlank_start();
@@ -764,10 +761,8 @@ namespace Limeboy
 				}
 			}
 			#else
-			for (int i = 0; i < 280896; i++) {
+			for (int i = 0; i < 280896; i++)
 				step();
-				if (breakpoint) return;
-			}
 			#endif
 		}
 

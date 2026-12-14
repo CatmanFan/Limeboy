@@ -91,14 +91,14 @@ void Limeboy::AGB::MemBus::dma_update(int num)
 	DMA[num] =
 	{
 		.source_addr  = read32(0x040000B0 + offset, false),
-		.source_adj = control >> 5 & 3,
+		.source_adj = static_cast<uint8_t>(control >> 5 & 3),
 		.dest_addr    = read32(0x040000B4 + offset, false),
-		.dest_adj = control >> 7 & 3,
+		.dest_adj = static_cast<uint8_t>(control >> 7 & 3),
 
 		.enabled = (control & 0x8000) != 0,
 		.repeat = (control & 0x0200) != 0,
 		.use_irq = (control & 0x4000) != 0,
-		.timing_mode = control >> 12 & 3,
+		.timing_mode = static_cast<uint8_t>(control >> 12 & 3),
 
 		.chunk_size   = read16(0x040000B8 + offset, false),
 		.chunk_32bit = (control & 0x0400) != 0,
@@ -491,10 +491,12 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 		case 0x10E:
 		{
 			uint8_t i = (addr - 0x102) / 4;
-			AGB::timers.divisor[i] = (value & 3) == 3 ? 1024
-								   : (value & 3) == 2 ? 256
-								   : (value & 3) == 1 ? 64
+			uint8_t divisor = value & 3;
+			AGB::timers.divisor[i] = divisor == 3 ? 1024
+								   : divisor == 2 ? 256
+								   : divisor == 1 ? 64
 								   : 1;
+			AGB::timers.divisor[i] <<= 24;
 			AGB::timers.countup_timing[i] = value & 0b00000100;
 			AGB::timers.irq[i] = value & 0b01000000;
 			AGB::timers.active[i] = value & 0b10000000;
@@ -514,8 +516,8 @@ void Limeboy::AGB::MemBus::update_oam(uint32_t addr)
 	// const uint16_t attr3 = AGB::bus.OAM[addr+6] | (AGB::bus.OAM[addr+7] << 8);
 
 	AGB::ppu.OBJ.attr[i].y = attr0 & 0xFF;
-	AGB::ppu.OBJ.attr[i].type = static_cast<AGB::PPU::OBJ::ObjAttr::ObjType>((attr0 >> 8) & 3);
-	AGB::ppu.OBJ.attr[i].visibility = static_cast<AGB::PPU::OBJ::ObjAttr::ObjMode>((attr0 >> 10) & 3);
+	AGB::ppu.OBJ.attr[i].type = (attr0 >> 8) & 3;
+	AGB::ppu.OBJ.attr[i].visibility = (attr0 >> 10) & 3;
 	AGB::ppu.OBJ.attr[i].mosaic = (attr0 >> 10) & 1;
 	AGB::ppu.OBJ.attr[i].mosaic = (attr0 >> 12) & 1;
 	AGB::ppu.OBJ.attr[i].is_8bpp = (attr0 >> 13) & 1;

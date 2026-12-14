@@ -278,7 +278,6 @@ int main(int argc, char** argv)
 			{
 				gba.run_frame();
 
-				if (gba.breakpoint) active = false;
 				#ifdef USE_IMGUI
 				SDL_UpdateTexture(framebuffer, NULL, gba.get_video(), 240*sizeof(uint32_t));
 				#endif
@@ -402,7 +401,6 @@ int main(int argc, char** argv)
 
 						gba.must_log = false;
 						gba.run_frame();
-						if (gba.breakpoint) active = false;
 						gba.must_log = !active;
 						SDL_UpdateTexture(framebuffer, NULL, gba.get_video(), 240*sizeof(uint32_t));
 

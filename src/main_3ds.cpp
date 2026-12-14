@@ -149,20 +149,23 @@ int main(int argc, char* argv[])
 
 	#ifdef AGB_MODE
 
+		EmulatorWindow display(240, 160);
 		Limeboy::AGB gba;
+		gba.must_log = false;
+
 		if (access("sdmc:/3ds/Limeboy/gba/rom.gba", F_OK) == 0)
 			gba.load_file(0x08000000, "sdmc:/3ds/Limeboy/gba/rom.gba");
 
 		if (access("sdmc:/3ds/Limeboy/gba/bios.bin", F_OK) == 0)
 			gba.load_file(0x00000000, "sdmc:/3ds/Limeboy/gba/bios.bin");
-		gba.reset();
 
-		EmulatorWindow display(240, 160);
-		gba.must_log = false;
+		// gba.reset(); (THIS CRASHES THE 3DS!!!)
 
 	#else // DMG/CGB_MODE
 
+		EmulatorWindow display(160, 144);
 		Limeboy::DMG gameboy;
+		gameboy.must_log = false;
 
 		if (access("sdmc:/3ds/Limeboy/gb/rom.gb", F_OK) == 0)
 			gameboy.load_file(0x0000, "sdmc:/3ds/Limeboy/gb/rom.gb", false);
@@ -171,9 +174,6 @@ int main(int argc, char* argv[])
 			gameboy.load_file(0x0000, "sdmc:/3ds/Limeboy/gb/bootrom.gb", true);
 		else
 			gameboy.reset();
-
-		EmulatorWindow display(160, 144);
-		gameboy.must_log = false;
 
 	#endif
 
@@ -189,11 +189,12 @@ int main(int argc, char* argv[])
         u32 kDown = hidKeysDown();
         u32 kHeld = hidKeysHeld();
 
-        if (kDown & KEY_ZR)
+        if (kHeld & KEY_ZR)
             break; // break in order to return to hbmenu
 
 		#ifdef AGB_MODE
-			if (kDown & KEY_ZL)
+
+			if (kHeld & KEY_ZL)
 				gba.reset();
 
 			gba.pad.a = kHeld & KEY_A;
@@ -207,8 +208,10 @@ int main(int argc, char* argv[])
 			gba.pad.l = kHeld & KEY_L;
 			gba.pad.r = kHeld & KEY_R;
 			gba.run_frame();
+
 		#else // DMG/CGB_MODE
-			if (kDown & KEY_ZL)
+
+			if (kHeld & KEY_ZL)
 				gameboy.reset();
 
 			gameboy.b_a			= kHeld & KEY_A;
@@ -220,6 +223,7 @@ int main(int argc, char* argv[])
 			gameboy.b_left		= kHeld & KEY_LEFT;
 			gameboy.b_right		= kHeld & KEY_RIGHT;
 			gameboy.run_frame();
+
 		#endif
 		fps.update(1);
 
