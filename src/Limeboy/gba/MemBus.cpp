@@ -24,9 +24,9 @@ void Limeboy::AGB::MemBus::dma_call(int num)
 		for (int i = 0; i < DMA[num].chunk_size; i++)
 		{
 			if (DMA[num].chunk_32bit)
-				write32(dest_addr, read32(source_addr, false), false);
+				write32(dest_addr, read32(source_addr));
 			else
-				write16(dest_addr, read16(source_addr, false), false);
+				write16(dest_addr, read16(source_addr));
 
 			switch (DMA[num].dest_adj)
 			{
@@ -79,7 +79,9 @@ void Limeboy::AGB::MemBus::dma_call(int num)
 			control |= (DMA[num].timing_mode & 3) << 12;
 			control |= DMA[num].use_irq << 14;
 			control |= DMA[num].enabled << 15;
-			write16(0x040000BA + offset, control, false);
+
+			IO[0x0BA + offset] = control & 0xFF;
+			IO[0x0BA + offset + 1] = control >> 8;
 		}
 	}
 }
@@ -87,12 +89,12 @@ void Limeboy::AGB::MemBus::dma_call(int num)
 void Limeboy::AGB::MemBus::dma_update(int num)
 {
 	int offset = num * 12;
-	uint16_t control = read16(0x040000BA + offset, false);
+	uint16_t control = read16(0x040000BA + offset);
 	DMA[num] =
 	{
-		.source_addr  = read32(0x040000B0 + offset, false),
+		.source_addr  = read32(0x040000B0 + offset),
 		.source_adj = static_cast<uint8_t>(control >> 5 & 3),
-		.dest_addr    = read32(0x040000B4 + offset, false),
+		.dest_addr    = read32(0x040000B4 + offset),
 		.dest_adj = static_cast<uint8_t>(control >> 7 & 3),
 
 		.enabled = (control & 0x8000) != 0,
@@ -100,7 +102,7 @@ void Limeboy::AGB::MemBus::dma_update(int num)
 		.use_irq = (control & 0x4000) != 0,
 		.timing_mode = static_cast<uint8_t>(control >> 12 & 3),
 
-		.chunk_size   = read16(0x040000B8 + offset, false),
+		.chunk_size   = read16(0x040000B8 + offset),
 		.chunk_32bit = (control & 0x0400) != 0,
 
 		.game_pak = (control & 0x0800) != 0
@@ -113,29 +115,24 @@ void Limeboy::AGB::MemBus::dma_update(int num)
 		dma_call(num);
 }
 
-uint8_t Limeboy::AGB::MemBus::read8(uint32_t addr, bool update_reg)
+uint8_t Limeboy::AGB::MemBus::read8(uint32_t addr)
 {
 	switch (addr & 0xFF000000)
 	{
 		case 0x00000000:
-			addr &= 0x3FFF;
-			return BIOS[addr];
+			return BIOS[addr & 0x3FFF];
 
 		case 0x02000000:
-			addr &= 0x3FFFF;
-			return EWRAM[addr];
+			return EWRAM[addr & 0x3FFFF];
 
 		case 0x03000000:
-			addr &= 0x7FFF;
-			return IWRAM[addr];
+			return IWRAM[addr & 0x7FFF];
 
 		case 0x04000000:
-			addr &= 0x3FF;
-			return IO[addr];
+			return IO[addr & 0x3FF];
 
 		case 0x05000000:
-			addr &= 0x3FF;
-			return PalRAM[addr];
+			return PalRAM[addr & 0x3FF];
 
 		case 0x06000000:
 			addr &= 0x1FFFF;
@@ -144,8 +141,7 @@ uint8_t Limeboy::AGB::MemBus::read8(uint32_t addr, bool update_reg)
 			return VRAM[addr];
 
 		case 0x07000000:
-			addr &= 0x3FF;
-			return OAM[addr];
+			return OAM[addr & 0x3FF];
 
 		case 0x08000000:
 		case 0x09000000:
@@ -153,21 +149,18 @@ uint8_t Limeboy::AGB::MemBus::read8(uint32_t addr, bool update_reg)
 		case 0x0B000000:
 		case 0x0C000000:
 		case 0x0D000000:
-			addr &= 0x1FFFFFF;
-			return FlashROM[addr];
+			return FlashROM[addr & 0x1FFFFFF];
 
 		default:
 			// 32KB is mirrored twice, then 64KB onwards.
 			if (addr >= 0x0E000000 && addr <= 0x0FFFFFFF)
-			{
-				addr &= (addr < 0x0E010000) ? 0x7FFF : 0xFFFF;
-				return SRAM[addr];
-			}
-			return 0;
+				return SRAM[addr & ((addr < 0x0E010000) ? 0x7FFF : 0xFFFF)];
+			else
+				return 0;
 	}
 }
 
-uint16_t Limeboy::AGB::MemBus::read16(uint32_t addr, bool update_reg)
+uint16_t Limeboy::AGB::MemBus::read16(uint32_t addr)
 {
 	switch (addr & 0xFF000000)
 	{
@@ -215,7 +208,7 @@ uint16_t Limeboy::AGB::MemBus::read16(uint32_t addr, bool update_reg)
 	}
 }
 
-uint32_t Limeboy::AGB::MemBus::read32(uint32_t addr, bool update_reg)
+uint32_t Limeboy::AGB::MemBus::read32(uint32_t addr)
 {
 	switch (addr & 0xFF000000)
 	{
@@ -480,7 +473,8 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 		{
 			uint8_t i = (addr - 0x100) / 4;
 			AGB::timers.reload[i] = value;
-			AGB::bus.write16(0x4000000 + addr, AGB::timers.counter[i], false);
+			IO[addr] = AGB::timers.counter[i] & 0xFF;
+			IO[addr+1] = AGB::timers.counter[i] >> 8;
 			break;
 		}
 
@@ -507,7 +501,7 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 
 void Limeboy::AGB::MemBus::update_oam(uint32_t addr)
 {
-	addr &= ~0x07;
+	addr &= ~7;
 	int i = addr >> 3;
 
 	const uint16_t attr0 = AGB::bus.OAM[addr] | (AGB::bus.OAM[addr+1] << 8);
@@ -526,8 +520,7 @@ void Limeboy::AGB::MemBus::update_oam(uint32_t addr)
 	// Flip V/H is ignored with affine bit
 	if (attr0 & 0x0100) {
 		AGB::ppu.OBJ.attr[i].matrixNum = (attr1 >> 9) & 0x1F;
-	}
-	else {
+	} else {
 		AGB::ppu.OBJ.attr[i].h_flip = (attr1 >> 12) & 1;
 		AGB::ppu.OBJ.attr[i].v_flip = (attr1 >> 13) & 1;
 	}
@@ -580,27 +573,24 @@ void Limeboy::AGB::MemBus::write8(uint32_t addr, uint8_t value, bool update_reg)
 	switch (addr & 0xFF000000)
 	{
 		case 0x02000000:
-			addr &= 0x3FFFF;
-			EWRAM[addr] = value;
+			EWRAM[addr & 0x3FFFF] = value;
 			break;
 
 		case 0x03000000:
-			addr &= 0x7FFF;
-			IWRAM[addr] = value;
+			IWRAM[addr & 0x7FFF] = value;
 			break;
 
 		case 0x04000000:
-			addr &= 0x3FF;
 			if (!update_reg)
-				IO[addr] = value;
-			else if (addr == 0x202 || addr == 0x203)
-				IO[addr] &= ~value;
+				IO[addr & 0x3FF] = value;
+			else if (addr == 0x04000202 || addr == 0x04000203)
+				IO[addr & 0x3FF] &= ~value;
 			else
 			{
-				IO[addr] = value;
+				IO[addr & 0x3FF] = value;
 
 				// If value is written to register in 8-bit pairs, only update on the second write
-				if (addr & 1) update_io(addr & ~1);
+				if (addr & 1) update_io(addr & 0x3FE);
 			}
 			break;
 
@@ -627,10 +617,7 @@ void Limeboy::AGB::MemBus::write8(uint32_t addr, uint8_t value, bool update_reg)
 		default:
 			// 32KB is mirrored twice, then 64KB onwards.
 			if (addr >= 0x0E000000 && addr <= 0x0FFFFFFF)
-			{
-				addr &= (addr < 0x0E010000) ? 0x7FFF : 0xFFFF;
-				SRAM[addr] = value;
-			}
+				SRAM[addr & ((addr < 0x0E010000) ? 0x7FFF : 0xFFFF)] = value;
 			break;
 	}
 }
@@ -667,7 +654,7 @@ void Limeboy::AGB::MemBus::write16(uint32_t addr, uint16_t value, bool update_re
 			{
 				IO[addr] = value & 0xFF;
 				IO[addr+1] = value >> 8;
-				if (update_reg) update_io(addr);
+				update_io(addr);
 			}
 			break;
 
@@ -742,10 +729,8 @@ void Limeboy::AGB::MemBus::write32(uint32_t addr, uint32_t value, bool update_re
 				IO[addr+2] = value >> 16 & 0xFF;
 				IO[addr+3] = value >> 24 & 0xFF;
 
-				if (update_reg) {
-					update_io(addr);
-					update_io(addr+2);
-				}
+				update_io(addr);
+				update_io(addr+2);
 			}
 			break;
 
@@ -774,7 +759,7 @@ void Limeboy::AGB::MemBus::write32(uint32_t addr, uint32_t value, bool update_re
 			OAM[addr+2] = value >> 16 & 0xFF;
 			OAM[addr+3] = value >> 24 & 0xFF;
 
-			if ((addr & 7) == 0x04 && update_reg)
+			if (!(addr & 3) && update_reg)
 				update_oam(addr);
 			break;
 

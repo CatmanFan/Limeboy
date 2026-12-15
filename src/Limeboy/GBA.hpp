@@ -137,8 +137,7 @@ namespace Limeboy
 
 			struct Pipeline
 			{
-				union
-				{
+				union {
 					uint16_t halfword;
 					uint32_t word;
 				};
@@ -184,12 +183,21 @@ namespace Limeboy
 			void thumb_ldrh_strh_ldrsh_ldrsb_reg(struct Pipeline &instr);
 			void thumb_ldrh_strh_imm(struct Pipeline &instr);
 
-			int cycles = 0;
-			size_t pipeline_next_fetch;
+			size_t cycles = 0;
+			uint8_t pipeline_next_fetch;
 			bool pipeline_needs_flush;
 			struct Pipeline pipelines[3];
 
-			void fetch();
+			inline void fetch()
+			{
+				pipelines[pipeline_next_fetch].filled = true;
+				pipelines[pipeline_next_fetch].addr = R[15];
+				if (CPSR & fT) // THUMB state
+					pipelines[pipeline_next_fetch].halfword = AGB::bus.read16(pipelines[pipeline_next_fetch].addr);
+				else // ARM state
+					pipelines[pipeline_next_fetch].word = AGB::bus.read32(pipelines[pipeline_next_fetch].addr);
+			}
+
 			void execute();
 			void flush_pipeline()
 			{
@@ -364,16 +372,16 @@ namespace Limeboy
 			static inline struct
 			{
 				uint32_t source_addr;
-				int source_adj;
+				uint8_t source_adj;
 				uint32_t dest_addr;
-				int dest_adj;
+				uint8_t dest_adj;
 
 				bool enabled;
 				bool repeat;
 				bool use_irq;
-				int timing_mode;
+				uint8_t timing_mode;
 
-				int chunk_size;
+				uint16_t chunk_size;
 				bool chunk_32bit;
 
 				bool game_pak;

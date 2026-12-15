@@ -130,7 +130,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_bl_blx(struct Pipeline &instr)
 		if (offset & 0x400) offset |= 0xFFFFF800;
 		offset <<= 12;
 		CPU_LOG(AGB::must_log, instr.addr, "BL %08X", offset);
-		register_set(LR, register_read(PC) + (int64_t)offset);
+		register_set(LR, R[15] + (int)offset);
 	}
 
 	cycles += S_CYCLE(3) + N_CYCLE(1);
@@ -240,7 +240,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_mov_cmp_add_sub(struct Pipeline &instr)
 				uint32_t result = R[Rd] + value;
 				CPSR_FLAG(fN, result & 0x80000000)
 				CPSR_FLAG(fZ, result == 0)
-				CPSR_FLAG(fC, ((uint64_t)R[Rd] + (uint64_t)value) > 0xFFFFFFFF)
+				CPSR_FLAG(fC, result < value)
 				CPSR_FLAG(fV, (R[Rd] & 0x80000000) == (value & 0x80000000) && (value & 0x80000000) != (result & 0x80000000))
 				R[Rd] = result;
 			}
@@ -372,7 +372,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_add_sub(struct Pipeline &instr)
 	{
 		CPU_LOG(AGB::must_log, instr.addr, "ADD R%d,R%d,%s", Rd, Rs, operand_log);
 		uint32_t result = R[Rs] + operand;
-		CPSR_FLAG(fC, ((uint64_t)R[Rs] + (uint64_t)operand) > 0xFFFFFFFF)
+		CPSR_FLAG(fC, result < operand)
 		CPSR_FLAG(fV, (R[Rs] & 0x80000000) == (operand & 0x80000000) && (operand & 0x80000000) != (result & 0x80000000))
 		R[Rd] = result;
 	}
@@ -651,19 +651,17 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(struct Pipeline &instr)
 		{
 			CPU_LOG(AGB::must_log, instr.addr, "%s R%d,R%d", op == 0b0101 ? "ADC" : "CMN", Rd, Rs);
 
-			uint32_t operand = R[Rs];
-			result = R[Rd] + operand;
-			uint64_t result_64 = (uint64_t)R[Rd] + (uint64_t)operand;
+			size_t operand = R[Rs];
 			if (op == 0b0101)
 			{
 				bool carry = (CPSR & fC) == fC;
-				result += carry;
-				result_64 += carry;
+				operand += carry;
 			}
+			result = R[Rd] + operand;
 
 			CPSR_FLAG(fN, result & 0x80000000)
 			CPSR_FLAG(fZ, result == 0)
-			CPSR_FLAG(fC, result_64 & 0xFFFFFFFF00000000)
+			CPSR_FLAG(fC, result < operand)
 			CPSR_FLAG(fV, (R[Rd] & 0x80000000) == (operand & 0x80000000) && (operand & 0x80000000) != (result & 0x80000000))
 			if (op != 0b1011) R[Rd] = result;
 			break;
@@ -676,17 +674,15 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(struct Pipeline &instr)
 
 			uint32_t operand = R[Rs];
 			result = R[Rd] - operand;
-			uint64_t result_64 = (uint64_t)R[Rd] - (uint64_t)operand;
 			if (op == 0b0110)
 			{
 				bool carry = (CPSR & fC) != fC;
 				result -= carry;
-				result_64 -= carry;
 			}
 
 			CPSR_FLAG(fN, result & 0x80000000)
 			CPSR_FLAG(fZ, result == 0)
-			CPSR_FLAG(fC, !(result_64 & 0xFFFFFFFF00000000))
+			CPSR_FLAG(fC, R[Rd] >= operand)
 			CPSR_FLAG(fV, (R[Rd] & 0x80000000) != (operand & 0x80000000) && (R[Rd] & 0x80000000) != (result & 0x80000000))
 			if (op != 0b1010) R[Rd] = result;
 			break;
