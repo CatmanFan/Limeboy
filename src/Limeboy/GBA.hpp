@@ -17,7 +17,7 @@ namespace Limeboy
 {
 	struct AGB
 	{
-		static inline struct ARM7TDMI
+		struct ARM7TDMI
 		{
 			uint32_t R[16];
 			uint32_t R8_fiq, R9_fiq, R10_fiq, R11_fiq, R12_fiq, R13_fiq, R14_fiq, SPSR_fiq;
@@ -189,16 +189,7 @@ namespace Limeboy
 			bool pipeline_needs_flush;
 			struct Pipeline pipelines[3];
 
-			inline void fetch()
-			{
-				pipelines[pipeline_next_fetch].filled = true;
-				pipelines[pipeline_next_fetch].addr = R[15];
-				if (CPSR & fT) // THUMB state
-					pipelines[pipeline_next_fetch].halfword = AGB::bus.read16(pipelines[pipeline_next_fetch].addr);
-				else // ARM state
-					pipelines[pipeline_next_fetch].word = AGB::bus.read32(pipelines[pipeline_next_fetch].addr);
-			}
-
+			void fetch();
 			void execute();
 			void flush_pipeline()
 			{
@@ -356,70 +347,9 @@ namespace Limeboy
 				return cycles - cycle_count;
 			}
 			#endif
-		} cpu;
+		};
 
-		static inline struct MemBus
-		{
-			static inline uint8_t BIOS[0x4000]; // BIOS ROM
-			static inline uint8_t EWRAM[0x40000]; // "slow" external RAM
-			static inline uint8_t IWRAM[0x8000]; // "fast" internal RAM
-			static inline uint8_t IO[0x400];
-
-			// Used by 2D Graphics Engine
-			static inline uint8_t PalRAM[0x400];
-			static inline uint8_t VRAM[0x18000];
-			static inline uint8_t OAM[0x400];
-
-			static inline uint8_t FlashROM[0x2000000];
-			static inline uint8_t SRAM[0x10000];
-			static inline struct
-			{
-				uint32_t source_addr;
-				uint8_t source_adj;
-				uint32_t dest_addr;
-				uint8_t dest_adj;
-
-				bool enabled;
-				bool repeat;
-				bool use_irq;
-				uint8_t timing_mode;
-
-				uint16_t chunk_size;
-				bool chunk_32bit;
-
-				bool game_pak;
-			} DMA[4];
-
-			MemBus()
-			{
-				memset(BIOS, 0, sizeof(BIOS));
-				memset(EWRAM, 0, sizeof(EWRAM));
-				memset(IWRAM, 0, sizeof(IWRAM));
-				memset(IO, 0, sizeof(IO));
-
-				memset(PalRAM, 0, sizeof(PalRAM));
-				memset(VRAM, 0, sizeof(VRAM));
-				memset(OAM, 0, sizeof(OAM));
-
-				memset(FlashROM, 0, sizeof(FlashROM));
-				memset(SRAM, 0, sizeof(SRAM));
-			}
-
-			static void dma_call(int num);
-			static void dma_update(int num);
-
-			static uint8_t read8(uint32_t addr);
-			static uint16_t read16(uint32_t addr);
-			static uint32_t read32(uint32_t addr);
-
-			static void update_io(uint32_t addr);
-			static void update_oam(uint32_t addr);
-			static void write8(uint32_t addr, uint8_t value, bool update_reg = true);
-			static void write16(uint32_t addr, uint16_t value, bool update_reg = true);
-			static void write32(uint32_t addr, uint32_t value, bool update_reg = true);
-		} bus;
-
-		static inline struct PPU
+		struct PPU
 		{
 			uint32_t lcd[240*160];
 			uint16_t x_current;
@@ -566,9 +496,9 @@ namespace Limeboy
 				BG[2].map_w = BG[2].map_h = 256;
 				BG[3].map_w = BG[3].map_h = 256;
 			}
-		} ppu;
+		};
 
-		static inline struct APU
+		struct APU
 		{
 			size_t cycles = 0;
 
@@ -591,9 +521,70 @@ namespace Limeboy
 
 			void step();
 			void reset();
-		} apu;
+		};
 
-		static inline struct Timers
+		struct MemBus
+		{
+			static inline uint8_t BIOS[0x4000]; // BIOS ROM
+			static inline uint8_t EWRAM[0x40000]; // "slow" external RAM
+			static inline uint8_t IWRAM[0x8000]; // "fast" internal RAM
+			static inline uint8_t IO[0x400];
+
+			// Used by 2D Graphics Engine
+			static inline uint8_t PalRAM[0x400];
+			static inline uint8_t VRAM[0x18000];
+			static inline uint8_t OAM[0x400];
+
+			static inline uint8_t FlashROM[0x2000000];
+			static inline uint8_t SRAM[0x10000];
+			static inline struct
+			{
+				uint32_t source_addr;
+				uint8_t source_adj;
+				uint32_t dest_addr;
+				uint8_t dest_adj;
+
+				bool enabled;
+				bool repeat;
+				bool use_irq;
+				uint8_t timing_mode;
+
+				uint16_t chunk_size;
+				bool chunk_32bit;
+
+				bool game_pak;
+			} DMA[4];
+
+			MemBus()
+			{
+				memset(BIOS, 0, sizeof(BIOS));
+				memset(EWRAM, 0, sizeof(EWRAM));
+				memset(IWRAM, 0, sizeof(IWRAM));
+				memset(IO, 0, sizeof(IO));
+
+				memset(PalRAM, 0, sizeof(PalRAM));
+				memset(VRAM, 0, sizeof(VRAM));
+				memset(OAM, 0, sizeof(OAM));
+
+				memset(FlashROM, 0, sizeof(FlashROM));
+				memset(SRAM, 0, sizeof(SRAM));
+			}
+
+			static void dma_call(int num);
+			static void dma_update(int num);
+
+			static uint8_t read8(uint32_t addr);
+			static uint16_t read16(uint32_t addr);
+			static uint32_t read32(uint32_t addr);
+
+			static void update_io(uint32_t addr);
+			static void update_oam(uint32_t addr);
+			static void write8(uint32_t addr, uint8_t value, bool update_reg = true);
+			static void write16(uint32_t addr, uint16_t value, bool update_reg = true);
+			static void write32(uint32_t addr, uint32_t value, bool update_reg = true);
+		};
+
+		struct Timers
 		{
 			uint16_t counter[4];
 			uint16_t reload[4];
@@ -614,7 +605,7 @@ namespace Limeboy
 				reload[0] = reload[1] = reload[2] = reload[3] = 0;
 			}
 
-			inline void increment(int n)
+			void increment(int n)
 			{
 				if (counter[n] == 0xFFFF)
 				{
@@ -661,9 +652,7 @@ namespace Limeboy
 					}
 				}
 			}
-		} timers;
-
-		uint32_t *get_video() { return ppu.lcd; }
+		};
 
 		struct
 		{
@@ -682,6 +671,15 @@ namespace Limeboy
 		/** Main **/
 		static inline bool must_log = false;
 		static inline bool draw_frame = true;
+
+		static inline struct ARM7TDMI cpu;
+		static inline struct PPU ppu;
+		static inline struct APU apu;
+		static inline struct MemBus bus;
+		static inline struct Timers timers;
+
+		uint32_t *get_video() { return ppu.lcd; }
+
 		AGB() { }
 
 		void reset()
@@ -759,7 +757,8 @@ namespace Limeboy
 			#ifdef USE_SCHEDULER
 			int cycles_to_hBlankStart = 1006;
 			int cycles_to_hBlankEnd = 1232;
-			for (int line = 0; line < 228;)
+			uint8_t line = 228;
+			do
 			{
 				int cycles = cpu.run(std::min(cycles_to_hBlankStart, cycles_to_hBlankEnd));
 				cycles_to_hBlankStart -= cycles;
@@ -773,9 +772,9 @@ namespace Limeboy
 				{
 					ppu.hBlank_end();
 					cycles_to_hBlankEnd += 1232;
-					line++;
+					line--;
 				}
-			}
+			} while (line != 0);
 			#else
 			for (int i = 0; i < 280896; i++)
 				step();

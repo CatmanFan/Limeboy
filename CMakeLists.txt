@@ -8,17 +8,17 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_executable(${PROJECT_NAME})
 if (WIN32)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE _WIN32)
-	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -Wall -fno-math-errno -fomit-frame-pointer -Wimplicit-fallthrough)
+	target_compile_options(${PROJECT_NAME} PRIVATE -O3 -Wall -flto=auto -Wimplicit-fallthrough)
 
 	# GPROF compatibility
 	# set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -no-pie -g -pg")
-	# target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -Wall)
+	# target_compile_options(${PROJECT_NAME} PRIVATE -O3 -Wall)
 elseif (APPLE)
 	# ...
-	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -Wall -fno-math-errno -fomit-frame-pointer -Wimplicit-fallthrough)
+	target_compile_options(${PROJECT_NAME} PRIVATE -O3 -Wall -flto=auto -Wimplicit-fallthrough)
 else()
 	dkp_target_generate_symbol_list(${PROJECT_NAME})
-	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -Wall -fno-math-errno -fomit-frame-pointer -Wimplicit-fallthrough)
+	target_compile_options(${PROJECT_NAME} PRIVATE -O3 -Wall -flto=auto -Wimplicit-fallthrough)
 endif()
 # -------------------------------------------
 

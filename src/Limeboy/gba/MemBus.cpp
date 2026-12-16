@@ -117,143 +117,128 @@ void Limeboy::AGB::MemBus::dma_update(int num)
 
 uint8_t Limeboy::AGB::MemBus::read8(uint32_t addr)
 {
-	switch (addr & 0xFF000000)
+	if (addr >= 0x00000000 && addr <= 0x00FFFFFF)
+		return BIOS[addr & 0x3FFF];
+	else if (addr >= 0x02000000 && addr <= 0x02FFFFFF)
+		return EWRAM[addr & 0x3FFFF];
+	else if (addr >= 0x03000000 && addr <= 0x03FFFFFF)
+		return IWRAM[addr & 0x7FFF];
+	else if (addr >= 0x04000000 && addr <= 0x04FFFFFF)
+		return IO[addr & 0x3FF];
+	else if (addr >= 0x05000000 && addr <= 0x05FFFFFF)
+		return PalRAM[addr & 0x3FF];
+	else if (addr >= 0x06000000 && addr <= 0x06FFFFFF)
 	{
-		case 0x00000000:
-			return BIOS[addr & 0x3FFF];
-
-		case 0x02000000:
-			return EWRAM[addr & 0x3FFFF];
-
-		case 0x03000000:
-			return IWRAM[addr & 0x7FFF];
-
-		case 0x04000000:
-			return IO[addr & 0x3FF];
-
-		case 0x05000000:
-			return PalRAM[addr & 0x3FF];
-
-		case 0x06000000:
-			addr &= 0x1FFFF;
-			if (addr >= 0x18000)
-				addr &= 0x7FFF;
-			return VRAM[addr];
-
-		case 0x07000000:
-			return OAM[addr & 0x3FF];
-
-		case 0x08000000:
-		case 0x09000000:
-		case 0x0A000000:
-		case 0x0B000000:
-		case 0x0C000000:
-		case 0x0D000000:
-			return FlashROM[addr & 0x1FFFFFF];
-
-		default:
-			// 32KB is mirrored twice, then 64KB onwards.
-			if (addr >= 0x0E000000 && addr <= 0x0FFFFFFF)
-				return SRAM[addr & ((addr < 0x0E010000) ? 0x7FFF : 0xFFFF)];
-			else
-				return 0;
+		addr &= 0x1FFFF;
+		if (addr >= 0x18000)
+			addr &= 0x7FFF;
+		return VRAM[addr];
 	}
+	else if (addr >= 0x07000000 && addr <= 0x07FFFFFF)
+		return OAM[addr & 0x3FF];
+	else if (addr >= 0x08000000 && addr <= 0x0DFFFFFF)
+		return FlashROM[addr & 0x1FFFFFF];
+	// 32KB is mirrored twice, then 64KB onwards.
+	else if (addr >= 0x0E000000 && addr <= 0x0FFFFFFF)
+		return SRAM[addr & ((addr < 0x0E010000) ? 0x7FFF : 0xFFFF)];
+	else
+		return 0;
 }
 
 uint16_t Limeboy::AGB::MemBus::read16(uint32_t addr)
 {
-	switch (addr & 0xFF000000)
+	if (addr >= 0x00000000 && addr <= 0x00FFFFFF)
 	{
-		case 0x00000000:
-			addr &= 0x3FFF;
-			return BIOS[addr] | (BIOS[addr+1] << 8);
-
-		case 0x02000000:
-			addr &= 0x3FFFF;
-			return EWRAM[addr] | (EWRAM[addr+1] << 8);
-
-		case 0x03000000:
-			addr &= 0x7FFF;
-			return IWRAM[addr] | (IWRAM[addr+1] << 8);
-
-		case 0x04000000:
-			addr &= 0x3FF;
-			return IO[addr] | (IO[addr+1] << 8);
-
-		case 0x05000000:
-			addr &= 0x3FF;
-			return PalRAM[addr] | (PalRAM[addr+1] << 8);
-
-		case 0x06000000:
-			addr &= 0x1FFFF;
-			if (addr >= 0x18000)
-				addr &= 0x7FFF;
-			return VRAM[addr] | (VRAM[addr+1] << 8);
-
-		case 0x07000000:
-			addr &= 0x3FF;
-			return OAM[addr] | (OAM[addr+1] << 8);
-
-		case 0x08000000:
-		case 0x09000000:
-		case 0x0A000000:
-		case 0x0B000000:
-		case 0x0C000000:
-		case 0x0D000000:
-			addr &= 0x1FFFFFF;
-			return FlashROM[addr] | (FlashROM[addr+1] << 8);
-
-		default:
-			return 0;
+		addr &= 0x3FFF;
+		return BIOS[addr] | (BIOS[addr+1] << 8);
 	}
+	else if (addr >= 0x02000000 && addr <= 0x02FFFFFF)
+	{
+		addr &= 0x3FFFF;
+		return EWRAM[addr] | (EWRAM[addr+1] << 8);
+	}
+	else if (addr >= 0x03000000 && addr <= 0x03FFFFFF)
+	{
+		addr &= 0x7FFF;
+		return IWRAM[addr] | (IWRAM[addr+1] << 8);
+	}
+	else if (addr >= 0x04000000 && addr <= 0x04FFFFFF)
+	{
+		addr &= 0x3FF;
+		return IO[addr] | (IO[addr+1] << 8);
+	}
+	else if (addr >= 0x05000000 && addr <= 0x05FFFFFF)
+	{
+		addr &= 0x3FF;
+		return PalRAM[addr] | (PalRAM[addr+1] << 8);
+	}
+	else if (addr >= 0x06000000 && addr <= 0x06FFFFFF)
+	{
+		addr &= 0x1FFFF;
+		if (addr >= 0x18000)
+			addr &= 0x7FFF;
+		return VRAM[addr] | (VRAM[addr+1] << 8);
+	}
+	else if (addr >= 0x07000000 && addr <= 0x07FFFFFF)
+	{
+		addr &= 0x3FF;
+		return OAM[addr] | (OAM[addr+1] << 8);
+	}
+	else if (addr >= 0x08000000 && addr <= 0x0DFFFFFF)
+	{
+		addr &= 0x1FFFFFF;
+		return FlashROM[addr] | (FlashROM[addr+1] << 8);
+	}
+	else
+		return 0;
 }
 
 uint32_t Limeboy::AGB::MemBus::read32(uint32_t addr)
 {
-	switch (addr & 0xFF000000)
+	if (addr >= 0x00000000 && addr <= 0x00FFFFFF)
 	{
-		case 0x00000000:
-			addr &= 0x3FFF;
-			return BIOS[addr] | (BIOS[addr+1] << 8) | (BIOS[addr+2] << 16) | (BIOS[addr+3] << 24);
-
-		case 0x02000000:
-			addr &= 0x3FFFF;
-			return EWRAM[addr] | (EWRAM[addr+1] << 8) | (EWRAM[addr+2] << 16) | (EWRAM[addr+3] << 24);
-
-		case 0x03000000:
-			addr &= 0x7FFF;
-			return IWRAM[addr] | (IWRAM[addr+1] << 8) | (IWRAM[addr+2] << 16) | (IWRAM[addr+3] << 24);
-
-		case 0x04000000:
-			addr &= 0x3FF;
-			return IO[addr] | (IO[addr+1] << 8) | (IO[addr+2] << 16) | (IO[addr+3] << 24);
-
-		case 0x05000000:
-			addr &= 0x3FF;
-			return PalRAM[addr] | (PalRAM[addr+1] << 8) | (PalRAM[addr+2] << 16) | (PalRAM[addr+3] << 24);
-
-		case 0x06000000:
-			addr &= 0x1FFFF;
-			if (addr >= 0x18000)
-				addr &= 0x7FFF;
-			return VRAM[addr] | (VRAM[addr+1] << 8) | (VRAM[addr+2] << 16) | (VRAM[addr+3] << 24);
-
-		case 0x07000000:
-			addr &= 0x3FF;
-			return OAM[addr] | (OAM[addr+1] << 8) | (OAM[addr+2] << 16) | (OAM[addr+3] << 24);
-
-		case 0x08000000:
-		case 0x09000000:
-		case 0x0A000000:
-		case 0x0B000000:
-		case 0x0C000000:
-		case 0x0D000000:
-			addr &= 0x1FFFFFF;
-			return FlashROM[addr] | (FlashROM[addr+1] << 8) | (FlashROM[addr+2] << 16) | (FlashROM[addr+3] << 24);
-
-		default:
-			return 0;
+		addr &= 0x3FFF;
+		return BIOS[addr] | (BIOS[addr+1] << 8) | (BIOS[addr+2] << 16) | (BIOS[addr+3] << 24);
 	}
+	else if (addr >= 0x02000000 && addr <= 0x02FFFFFF)
+	{
+		addr &= 0x3FFFF;
+		return EWRAM[addr] | (EWRAM[addr+1] << 8) | (EWRAM[addr+2] << 16) | (EWRAM[addr+3] << 24);
+	}
+	else if (addr >= 0x03000000 && addr <= 0x03FFFFFF)
+	{
+		addr &= 0x7FFF;
+		return IWRAM[addr] | (IWRAM[addr+1] << 8) | (IWRAM[addr+2] << 16) | (IWRAM[addr+3] << 24);
+	}
+	else if (addr >= 0x04000000 && addr <= 0x04FFFFFF)
+	{
+		addr &= 0x3FF;
+		return IO[addr] | (IO[addr+1] << 8) | (IO[addr+2] << 16) | (IO[addr+3] << 24);
+	}
+	else if (addr >= 0x05000000 && addr <= 0x05FFFFFF)
+	{
+		addr &= 0x3FF;
+		return PalRAM[addr] | (PalRAM[addr+1] << 8) | (PalRAM[addr+2] << 16) | (PalRAM[addr+3] << 24);
+	}
+	else if (addr >= 0x06000000 && addr <= 0x06FFFFFF)
+	{
+		addr &= 0x1FFFF;
+		if (addr >= 0x18000)
+			addr &= 0x7FFF;
+		return VRAM[addr] | (VRAM[addr+1] << 8) | (VRAM[addr+2] << 16) | (VRAM[addr+3] << 24);
+	}
+	else if (addr >= 0x07000000 && addr <= 0x07FFFFFF)
+	{
+		addr &= 0x3FF;
+		return OAM[addr] | (OAM[addr+1] << 8) | (OAM[addr+2] << 16) | (OAM[addr+3] << 24);
+	}
+	else if (addr >= 0x08000000 && addr <= 0x0DFFFFFF)
+	{
+		addr &= 0x1FFFFFF;
+		return FlashROM[addr] | (FlashROM[addr+1] << 8) | (FlashROM[addr+2] << 16) | (FlashROM[addr+3] << 24);
+	}
+	else
+		return 0;
 }
 
 void Limeboy::AGB::MemBus::update_io(uint32_t addr)

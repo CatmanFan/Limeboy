@@ -1,6 +1,16 @@
 #include "Limeboy/GBA.hpp"
 using namespace Limeboy;
 
+void Limeboy::AGB::ARM7TDMI::fetch()
+{
+	pipelines[pipeline_next_fetch].filled = true;
+	pipelines[pipeline_next_fetch].addr = R[15];
+	if (CPSR & fT) // THUMB state
+		pipelines[pipeline_next_fetch].halfword = AGB::bus.read16(pipelines[pipeline_next_fetch].addr);
+	else // ARM state
+		pipelines[pipeline_next_fetch].word = AGB::bus.read32(pipelines[pipeline_next_fetch].addr);
+}
+
 void Limeboy::AGB::ARM7TDMI::execute()
 {
 	const int index = pipeline_next_fetch == 2 ? 0 : pipeline_next_fetch+1;
