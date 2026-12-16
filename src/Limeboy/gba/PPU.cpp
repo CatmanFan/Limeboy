@@ -57,9 +57,8 @@ void Limeboy::AGB::PPU::OBJ::draw_scanline(int scanline)
 
 				int boxH = attr[obj].type == ObjAttr::ObjType::AffineDouble ? attr[obj].h : attr[obj].h >> 1;
 
-				dy = scanline - (attr[obj].y + boxH);
-				while (dy <= ~boxH) dy += 0xFF;
-				while (dy >= boxH) dy -= 0xFF;
+				dy = ((scanline - attr[obj].y) & 0xFF) - boxH;
+				if (dy <= ~boxH || dy >= boxH) continue;
 
 				PA = AGB::bus.read16(0x07000006 + 32*attr[obj].matrixNum);
 				PB = AGB::bus.read16(0x0700000E + 32*attr[obj].matrixNum);
@@ -81,9 +80,8 @@ void Limeboy::AGB::PPU::OBJ::draw_scanline(int scanline)
 
 				int boxW = attr[obj].type == ObjAttr::ObjType::AffineDouble ? attr[obj].w : attr[obj].w >> 1;
 
-				int dx = X - (attr[obj].x + boxW);
-				if (dx <= ~boxW || dx >= boxW)
-					continue;
+				int dx = ((X - attr[obj].x) & 0x1FF) - boxW;
+				if (dx <= ~boxW || dx >= boxW) continue;
 
 				X_target = X;
 				X_tile = (((PA * dx + PB * dy) / 256) + attr[obj].w / 2) & 0x1FF;
