@@ -28,123 +28,125 @@ void Limeboy::AGB::PPU::OBJ::draw_scanline(int scanline)
 	if (!visible)
 		return;
 
-	for (int x = 0; x < GBA_LCD_WIDTH; x++)
+	// int cycleCost = (IO_DISPCNT_L & 0x20) ? 954 : 1210;
+	for (size_t obj = 0; obj < 128; obj++)
 	{
-		for (int obj = 0; obj < 128; obj++)
-		{
-			int objX;
-			int objY;
+		int Y;
+		int dy;
+		int16_t PA, PB, PC, PD;
+		bool isAffine = false;
 
-			switch (attr[obj].type)
+		switch (attr[obj].type)
+		{
+			case ObjAttr::ObjType::Hide:
+				continue;
+
+			default:
+			case ObjAttr::ObjType::Default:
 			{
-				case ObjAttr::ObjType::Hide:
+				Y = attr[obj].v_flip ? (attr[obj].y + attr[obj].h - (scanline+1)) & 0xFF : (scanline - attr[obj].y) & 0xFF;
+				if (Y >= attr[obj].h)
+					continue;
+				break;
+			}
+
+			case ObjAttr::ObjType::Affine:
+			case ObjAttr::ObjType::AffineDouble:
+			{
+				isAffine = true;
+
+				int boxH = attr[obj].type == ObjAttr::ObjType::AffineDouble ? attr[obj].h : attr[obj].h >> 1;
+
+				dy = scanline - (attr[obj].y + boxH);
+				while (dy <= ~boxH) dy += 0xFF;
+				while (dy >= boxH) dy -= 0xFF;
+
+				PA = AGB::bus.read16(0x07000006 + 32*attr[obj].matrixNum);
+				PB = AGB::bus.read16(0x0700000E + 32*attr[obj].matrixNum);
+				PC = AGB::bus.read16(0x07000016 + 32*attr[obj].matrixNum);
+				PD = AGB::bus.read16(0x0700001E + 32*attr[obj].matrixNum);
+				break;
+			}
+		}
+
+		for (int X = 0; X < (isAffine ? GBA_LCD_WIDTH : attr[obj].w); X++)
+		{
+			int X_target; // The scanline X-coordinate
+			uint16_t X_tile;
+
+			if (isAffine)
+			{
+				if (buffer[pos+X] != 0x8000)
 					continue;
 
-				default:
-				case ObjAttr::ObjType::Default:
-					{
-						if (attr[obj].h_flip)
-							objX = (~(x - attr[obj].x) + attr[obj].w) & 0x1FF;
-						else
-							objX = (x - attr[obj].x) & 0x1FF;
+				int boxW = attr[obj].type == ObjAttr::ObjType::AffineDouble ? attr[obj].w : attr[obj].w >> 1;
 
-						if (attr[obj].v_flip)
-							objY = (uint8_t)(~((uint8_t)scanline - attr[obj].y) + attr[obj].h);
-						else
-							objY = (uint8_t)((uint8_t)scanline - attr[obj].y);
+				int dx = X - (attr[obj].x + boxW);
+				if (dx <= ~boxW || dx >= boxW)
+					continue;
 
-						if (objY < 0 || objY >= attr[obj].h)
-							continue;
-						if (objX < 0 || objX >= attr[obj].w)
-							continue;
-					}
-					break;
+				X_target = X;
+				X_tile = (((PA * dx + PB * dy) / 256) + attr[obj].w / 2);
+				Y = (((PC * dx + PD * dy) / 256) + attr[obj].h / 2);
 
-				case ObjAttr::ObjType::Affine:
-				case ObjAttr::ObjType::AffineDouble:
-					{
-						int cx = attr[obj].type == ObjAttr::ObjType::AffineDouble ? attr[obj].w : attr[obj].w >> 1;
-						int cy = attr[obj].type == ObjAttr::ObjType::AffineDouble ? attr[obj].h : attr[obj].h >> 1;
-						int w = attr[obj].x + (attr[obj].type == ObjAttr::ObjType::AffineDouble ? attr[obj].w << 1 : attr[obj].w);
-						int h = attr[obj].y + (attr[obj].type == ObjAttr::ObjType::AffineDouble ? attr[obj].h << 1 : attr[obj].h);
-
-						if (x < attr[obj].x || x >= w)
-							continue;
-						if (scanline < attr[obj].y || scanline >= h)
-							continue;
-
-						int16_t PA = AGB::bus.read16(0x07000006 + 32*attr[obj].matrixNum);
-						int16_t PB = AGB::bus.read16(0x0700000E + 32*attr[obj].matrixNum);
-						int16_t PC = AGB::bus.read16(0x07000016 + 32*attr[obj].matrixNum);
-						int16_t PD = AGB::bus.read16(0x0700001E + 32*attr[obj].matrixNum);
-
-						int dx = (x - attr[obj].x) - cx;
-						int dy = (scanline - attr[obj].y) - cy;
-
-						int tx = (PA * dx + PB * dy) / 256;
-						int ty = (PC * dx + PD * dy) / 256;
-
-						objX = tx + (int)(attr[obj].w >> 1);
-						objY = ty + (int)(attr[obj].h >> 1);
-
-						if (objY < 0 || objY >= attr[obj].h)
-							continue;
-						if (objX < 0 || objX >= attr[obj].w)
-							continue;
-					}
-					break;
+				if (X_tile >= attr[obj].w)
+					continue;
+				if (Y >= attr[obj].h)
+					continue;
+			}
+			else
+			{
+				X_tile = X;
+				X_target = attr[obj].h_flip ? (attr[obj].x + attr[obj].w - (X+1)) & 0x1FF : (attr[obj].x + X) & 0x1FF;
+				if (X_target < 0 || X_target >= GBA_LCD_WIDTH || buffer[pos+X_target] != 0x8000)
+					continue;
 			}
 
 			// Extract the tile number starting from tile #1
 			uint16_t selectedTile;
 			bool is_1D = IO_DISPCNT_L & 0x40;
-			uint8_t tileRow = objY >> 3;
-			uint8_t tileColumn = objX >> 3;
-			uint8_t tile_y = objY & 7;
-			uint8_t tile_x = objX & 7;
-
-			if (attr[obj].is_8bpp) {
-				tileColumn *= 2;
-				tileRow *= is_1D ? 2 : 1;
-			}
+			uint8_t tX = X_tile >> 3;
+			uint8_t tY = Y >> 3;
+			uint8_t pX = X_tile & 7;
+			uint8_t pY = Y & 7;
 
 			if (is_1D)
-				selectedTile = attr[obj].tileNum + tileRow * (attr[obj].w >> 3) + tileColumn;
+				selectedTile = attr[obj].tileNum + (attr[obj].is_8bpp ? tY * 2 : tY) * (attr[obj].w / 8) + (attr[obj].is_8bpp ? tX * 2 : tX);
 			else
-				selectedTile = attr[obj].tileNum + (attr[obj].is_8bpp ? 32 : 8)*tileRow + tileColumn;
+				selectedTile = attr[obj].tileNum + 32 * tY + (attr[obj].is_8bpp ? tX * 2 : tX);
 
 			// Extract the palette number from the tile byte
 			uint32_t tileAddr = 0x10000 + 32*selectedTile;
 			int pxlColor;
 			if (attr[obj].is_8bpp)
-				pxlColor = AGB::bus.VRAM[tileAddr + tile_y*8 + tile_x];
+				pxlColor = AGB::bus.VRAM[tileAddr + pY*8 + pX];
 			else
-				pxlColor = (AGB::bus.VRAM[tileAddr + tile_y*4 + tile_x/2] >> ((tile_x & 1) ? 4 : 0)) & 0xF;
+				pxlColor = (AGB::bus.VRAM[tileAddr + pY*4 + pX/2] >> ((pX & 1) ? 4 : 0)) & 0xF;
 
 			if (pxlColor == 0)
 				continue;
 
 			// Finally extract the color itself from palette RAM
 			if (attr[obj].visibility == ObjAttr::ObjMode::OBJWindow)
-			{
-				win[x] = true;
-			}
+				win[X_target] = true;
 			else
 			{
 				if (!attr[obj].is_8bpp) {
 					int pxlColorIndex = (16 * attr[obj].palBank) + pxlColor;
 					pxlColorIndex <<= 1;
-					buffer[pos+x] |= (AGB::bus.PalRAM[0x200+pxlColorIndex+1] << 8) | AGB::bus.PalRAM[0x200+pxlColorIndex];
+					buffer[pos+X_target] = (AGB::bus.PalRAM[0x200+pxlColorIndex+1] << 8) | AGB::bus.PalRAM[0x200+pxlColorIndex];
 				} else {
 					pxlColor <<= 1;
-					buffer[pos+x] |= (AGB::bus.PalRAM[0x200+pxlColor+1] << 8) | AGB::bus.PalRAM[0x200+pxlColor];
+					buffer[pos+X_target] = (AGB::bus.PalRAM[0x200+pxlColor+1] << 8) | AGB::bus.PalRAM[0x200+pxlColor];
 				}
 
-				buffer[pos+x] &= ~0x8000;
-				displayed[x] = obj;
-				break;
+				buffer[pos+X_target] &= ~0x8000;
+				displayed[X_target] = obj;
+				// cycleCost--;
 			}
+			// if (cycleCost <= 0) break;
 		}
+		// if (cycleCost <= 0) break;
 	}
 
 	// Mosaic for OBJ buffer
@@ -161,9 +163,6 @@ void Limeboy::AGB::PPU::BG::draw_scanline(int scanline)
 	const uint8_t bgMode = IO_DISPCNT_L & 0b111;
 	switch (bgMode)
 	{
-		default:
-			return;
-
 		case 0:
 		case 1:
 		case 2:
@@ -284,16 +283,16 @@ void Limeboy::AGB::PPU::BG::draw_scanline(int scanline)
 		uint8_t mosaicX = IO_MOSAIC_L & 0xF;
 		uint8_t mosaicY = IO_MOSAIC_L >> 4;
 
-		if (mosaicX == 0 && mosaicY == 0)
-			return;
-
-		for (int y = 0; y < GBA_LCD_HEIGHT; y += mosaicY) {
-			for (int x = 0; x < GBA_LCD_WIDTH; x += mosaicX) {
-				uint16_t col = buffer[y * GBA_LCD_WIDTH + x];
-				for (int b = 0; b < mosaicY; b++) {
-					int start = std::min(y + b, 159) * 240 + std::min(x, 239);
-					int end = std::min(y + b, 159) * 240 + std::min(x + mosaicX, 239);
-					std::fill(&buffer[start], &buffer[end], col);
+		if (mosaicX > 0 && mosaicY > 0)
+		{
+			for (int y = 0; y < GBA_LCD_HEIGHT; y += mosaicY) {
+				for (int x = 0; x < GBA_LCD_WIDTH; x += mosaicX) {
+					uint16_t col = buffer[y * GBA_LCD_WIDTH + x];
+					for (int b = 0; b < mosaicY; b++) {
+						int start = std::min(y + b, 159) * 240 + std::min(x, 239);
+						int end = std::min(y + b, 159) * 240 + std::min(x + mosaicX, 239);
+						std::fill(&buffer[start], &buffer[end], col);
+					}
 				}
 			}
 		}
@@ -302,9 +301,6 @@ void Limeboy::AGB::PPU::BG::draw_scanline(int scanline)
 
 void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 {
-	if (!AGB::draw_frame)
-		return;
-
 	#define WRITE_RGB	r = (r << 3) | (r >> 2); \
 						g = (g << 3) | (g >> 2); \
 						b = (b << 3) | (b >> 2); \
@@ -337,15 +333,12 @@ void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 		// ******************************
 		// Define window flags
 		// ******************************
-		struct
-		{
-			bool BG0 = true;
-			bool BG1 = true;
-			bool BG2 = true;
-			bool BG3 = true;
-			bool OBJ = true;
-			bool fx = true;
-		} windowFlags;
+		bool windowFlags_BG0 = true;
+		bool windowFlags_BG1 = true;
+		bool windowFlags_BG2 = true;
+		bool windowFlags_BG3 = true;
+		bool windowFlags_OBJ = true;
+		bool windowFlags_fx = true;
 
 		if (WIN[0].used || WIN[1].used)
 		{
@@ -355,39 +348,39 @@ void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 
 			if (in_Win0)
 			{
-				windowFlags.BG0 = WIN[0].show_bg[0];
-				windowFlags.BG1 = WIN[0].show_bg[1];
-				windowFlags.BG2 = WIN[0].show_bg[2];
-				windowFlags.BG3 = WIN[0].show_bg[3];
-				windowFlags.OBJ = WIN[0].show_obj;
-				windowFlags.fx = WIN[0].color_special_effect;
+				windowFlags_BG0 = WIN[0].show_bg[0];
+				windowFlags_BG1 = WIN[0].show_bg[1];
+				windowFlags_BG2 = WIN[0].show_bg[2];
+				windowFlags_BG3 = WIN[0].show_bg[3];
+				windowFlags_OBJ = WIN[0].show_obj;
+				windowFlags_fx = WIN[0].color_special_effect;
 			}
 			else if (in_Win1)
 			{
-				windowFlags.BG0 = WIN[1].show_bg[0];
-				windowFlags.BG1 = WIN[1].show_bg[1];
-				windowFlags.BG2 = WIN[1].show_bg[2];
-				windowFlags.BG3 = WIN[1].show_bg[3];
-				windowFlags.OBJ = WIN[1].show_obj;
-				windowFlags.fx = WIN[1].color_special_effect;
+				windowFlags_BG0 = WIN[1].show_bg[0];
+				windowFlags_BG1 = WIN[1].show_bg[1];
+				windowFlags_BG2 = WIN[1].show_bg[2];
+				windowFlags_BG3 = WIN[1].show_bg[3];
+				windowFlags_OBJ = WIN[1].show_obj;
+				windowFlags_fx = WIN[1].color_special_effect;
 			}
 			else if (in_WinObj)
 			{
-				windowFlags.BG0 = WINOBJ.show_bg[0];
-				windowFlags.BG1 = WINOBJ.show_bg[1];
-				windowFlags.BG2 = WINOBJ.show_bg[2];
-				windowFlags.BG3 = WINOBJ.show_bg[3];
-				windowFlags.OBJ = WINOBJ.show_obj;
-				windowFlags.fx = WINOBJ.color_special_effect;
+				windowFlags_BG0 = WINOBJ.show_bg[0];
+				windowFlags_BG1 = WINOBJ.show_bg[1];
+				windowFlags_BG2 = WINOBJ.show_bg[2];
+				windowFlags_BG3 = WINOBJ.show_bg[3];
+				windowFlags_OBJ = WINOBJ.show_obj;
+				windowFlags_fx = WINOBJ.color_special_effect;
 			}
 			else
 			{
-				windowFlags.BG0 = WINOUT.show_bg[0];
-				windowFlags.BG1 = WINOUT.show_bg[1];
-				windowFlags.BG2 = WINOUT.show_bg[2];
-				windowFlags.BG3 = WINOUT.show_bg[3];
-				windowFlags.OBJ = WINOUT.show_obj;
-				windowFlags.fx = WINOUT.color_special_effect;
+				windowFlags_BG0 = WINOUT.show_bg[0];
+				windowFlags_BG1 = WINOUT.show_bg[1];
+				windowFlags_BG2 = WINOUT.show_bg[2];
+				windowFlags_BG3 = WINOUT.show_bg[3];
+				windowFlags_OBJ = WINOUT.show_obj;
+				windowFlags_fx = WINOUT.color_special_effect;
 			}
 		}
 		// ******************************
@@ -426,53 +419,43 @@ void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 		// ******************************
 		// Circle through each layer by priority
 		// ******************************
-		struct
-		{
-			bool BG0;
-			bool BG1;
-			bool BG2;
-			bool BG3;
-			bool OBJ;
-		} priorityAttr;
-
 		for (int p = 0; p < 4; p++)
 		{
-			topPriority = p;
-			priorityAttr.BG0 = BG[0].priority == p;
-			priorityAttr.BG1 = BG[1].priority == p;
-			priorityAttr.BG2 = BG[2].priority == p;
-			priorityAttr.BG3 = BG[3].priority == p;
-			priorityAttr.OBJ = /*priorityAttr.BG3 ? OBJ.attr[OBJ.displayed[x]].priority == p && p >= BG[3].priority
-							 : priorityAttr.BG2 ? OBJ.attr[OBJ.displayed[x]].priority == p && p >= BG[2].priority
-							 : priorityAttr.BG1 ? OBJ.attr[OBJ.displayed[x]].priority == p && p >= BG[1].priority
-							 : priorityAttr.BG0 ? OBJ.attr[OBJ.displayed[x]].priority == p && p >= BG[0].priority
-							 : */OBJ.attr[OBJ.displayed[x]].priority == p;
+			uint8_t priorityAttr_BG0 = BG[0].priority == p;
+			uint8_t priorityAttr_BG1 = BG[1].priority == p;
+			uint8_t priorityAttr_BG2 = BG[2].priority == p;
+			uint8_t priorityAttr_BG3 = BG[3].priority == p;
+			uint8_t priorityAttr_OBJ = priorityAttr_BG3 ? OBJ.attr[OBJ.displayed[x]].priority == p && p >= BG[3].priority
+									 : priorityAttr_BG2 ? OBJ.attr[OBJ.displayed[x]].priority == p && p >= BG[2].priority
+									 : priorityAttr_BG1 ? OBJ.attr[OBJ.displayed[x]].priority == p && p >= BG[1].priority
+									 : priorityAttr_BG0 ? OBJ.attr[OBJ.displayed[x]].priority == p && p >= BG[0].priority
+									 : OBJ.attr[OBJ.displayed[x]].priority == p;
 
-			if (priorityAttr.OBJ && windowFlags.OBJ && !(OBJ.buffer[pixelPos] & 0x8000))
+			if (priorityAttr_OBJ && windowFlags_OBJ && !(OBJ.buffer[pixelPos] & 0x8000))
 			{
 				rgb555 = OBJ.buffer[pixelPos];
 				BLDCNT_enabled = IO_BLDCNT_L & 0x10;
 				break;
 			}
-			else if (priorityAttr.BG0 && windowFlags.BG0 && !(BG[0].buffer[pixelPos] & 0x8000))
+			else if (priorityAttr_BG0 && windowFlags_BG0 && !(BG[0].buffer[pixelPos] & 0x8000))
 			{
 				rgb555 = BG[0].buffer[pixelPos];
 				BLDCNT_enabled = IO_BLDCNT_L & 0x01;
 				break;
 			}
-			else if (priorityAttr.BG1 && windowFlags.BG1 && !(BG[1].buffer[pixelPos] & 0x8000))
+			else if (priorityAttr_BG1 && windowFlags_BG1 && !(BG[1].buffer[pixelPos] & 0x8000))
 			{
 				rgb555 = BG[1].buffer[pixelPos];
 				BLDCNT_enabled = IO_BLDCNT_L & 0x02;
 				break;
 			}
-			else if (priorityAttr.BG2 && windowFlags.BG2 && !(BG[2].buffer[pixelPos] & 0x8000))
+			else if (priorityAttr_BG2 && windowFlags_BG2 && !(BG[2].buffer[pixelPos] & 0x8000))
 			{
 				rgb555 = BG[2].buffer[pixelPos];
 				BLDCNT_enabled = IO_BLDCNT_L & 0x04;
 				break;
 			}
-			else if (priorityAttr.BG3 && windowFlags.BG3 && !(BG[3].buffer[pixelPos] & 0x8000))
+			else if (priorityAttr_BG3 && windowFlags_BG3 && !(BG[3].buffer[pixelPos] & 0x8000))
 			{
 				rgb555 = BG[3].buffer[pixelPos];
 				BLDCNT_enabled = IO_BLDCNT_L & 0x08;
@@ -486,7 +469,7 @@ void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 		uint8_t g = (rgb555 >> 5 & 0x1F);
 		uint8_t b = (rgb555 >> 10 & 0x1F);
 
-		if (windowFlags.fx && BLDCNT_enabled && bottomPriority < topPriority)
+		if (windowFlags_fx && BLDCNT_enabled)
 		{
 			switch (BLDCNT_type)
 			{
@@ -532,7 +515,7 @@ void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 void Limeboy::AGB::PPU::hBlank_start()
 {
 	// If Forced Blank bit is unset, draw current scanline
-	if (y_current < GBA_LCD_HEIGHT)
+	if (y_current < GBA_LCD_HEIGHT && AGB::draw_frame)
 		draw_composite_scanline(y_current);
 
 	// Set HBlank bit in DISPSTAT

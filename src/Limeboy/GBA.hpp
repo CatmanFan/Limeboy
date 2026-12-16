@@ -322,8 +322,9 @@ namespace Limeboy
 			}
 
 			#ifdef USE_SCHEDULER
-			int run(int polled_cycles)
+			int run(int cycles)
 			{
+				int cycle_count = cycles;
 				do {
 					// Execute the three stages of the pipeline
 					execute();
@@ -346,11 +347,12 @@ namespace Limeboy
 						pipeline_next_fetch = pipeline_next_fetch == 2 ? 0 : pipeline_next_fetch+1;
 						R[15] += (CPSR & fT) ? 2 : 4;
 					}
-				} while (cycles < polled_cycles);
 
-				int executed_cycles = cycles;
-				cycles = 0;
-				return executed_cycles;
+					cycle_count -= this->cycles;
+					this->cycles = 0;
+				} while (cycle_count > 0);
+
+				return cycles - cycle_count;
 			}
 			#endif
 		} cpu;
@@ -405,9 +407,9 @@ namespace Limeboy
 			static void dma_call(int num);
 			static void dma_update(int num);
 
-			static uint8_t read8(uint32_t addr, bool update_reg = true);
-			static uint16_t read16(uint32_t addr, bool update_reg = true);
-			static uint32_t read32(uint32_t addr, bool update_reg = true);
+			static uint8_t read8(uint32_t addr);
+			static uint16_t read16(uint32_t addr);
+			static uint32_t read32(uint32_t addr);
 
 			static void update_io(uint32_t addr);
 			static void update_oam(uint32_t addr);
@@ -419,7 +421,7 @@ namespace Limeboy
 		static inline struct PPU
 		{
 			uint32_t lcd[240*160];
-			size_t x_current;
+			uint16_t x_current;
 			uint16_t y_current;
 
 			static inline struct BG
@@ -465,13 +467,16 @@ namespace Limeboy
 						Affine = 1,
 						Hide = 2,
 						AffineDouble = 3
-					} type;
+					};
 					enum ObjMode
 					{
 						Normal = 0,
 						SemiTransparent = 1,
 						OBJWindow = 2,
-					} visibility;
+					};
+
+					uint8_t type;
+					uint8_t visibility;
 
 					int x;
 					int y;
@@ -491,6 +496,7 @@ namespace Limeboy
 				} attr[128];
 
 				void draw_scanline(int scanline);
+
 				uint16_t buffer[240*160];
 				bool win[240];
 				int displayed[240];
@@ -543,6 +549,7 @@ namespace Limeboy
 			void reset()
 			{
 				std::fill(lcd, lcd+(240*160), 0x000000FF);
+				std::fill(OBJ.buffer,OBJ.buffer+(240*160),0x8000);
 
 				x_current = 0;
 				y_current = 0;
@@ -590,7 +597,6 @@ namespace Limeboy
 			uint16_t counter[4];
 			uint16_t reload[4];
 			int divisor[4];
-			bool overflowed[4];
 			int cycles[4];
 			bool countup_timing[4];
 			bool irq[4];
@@ -607,52 +613,52 @@ namespace Limeboy
 				reload[0] = reload[1] = reload[2] = reload[3] = 0;
 			}
 
+			inline void increment(int n)
+			{
+				if (counter[n] == 0xFFFF)
+				{
+					counter[n] = reload[n];
+					if (n < 3 && countup_timing[n+1])
+						increment(n+1);
+					if (irq[n])
+						AGB::bus.IO[0x202] |= 0x08 << n;
+				}
+				else
+					counter[n]++;
+
+				AGB::bus.write16(0x04000100 + (n << 2), counter[n], false);
+			}
+
 			void step()
 			{
-				#define TIMER_INCREMENT(N, BIT)			if (counter[N] == 0xFFFF) \
-														{ \
-															counter[N] = reload[N]; \
-															overflowed[N] = true; \
-															if (irq[N]) AGB::bus.IO[0x202] |= BIT; \
-														} \
-														else \
-															counter[N]++; \
-														\
-														AGB::bus.write16(0x04000100 + (N << 2), counter[N], false);
-
-				#define TIMER_ADD_CYCLE(N, BIT)			cycles[N]++; \
-														if (cycles[N] >= divisor[N]) \
-														{ \
-															cycles[N] = 0; \
-															TIMER_INCREMENT(N, BIT); \
-														}
-
-				#define TIMER_COUNTUP_TIMING(A, B, BIT)	if (countup_timing[A] && overflowed[B]) \
-														{ \
-															TIMER_INCREMENT(A, BIT); \
-															overflowed[B] = false; \
-														} \
-														else { TIMER_ADD_CYCLE(A, BIT) }
-
 				if (active[0]) {
-					TIMER_ADD_CYCLE(0, 0x08)
+					cycles[0]++;
+					if (cycles[0] >= divisor[0]) {
+						cycles[0] = 0;
+						increment(0);
+					}
 				}
-
-				if (active[1]) {
-					TIMER_COUNTUP_TIMING(1, 0, 0x10)
+				if (active[1] && !countup_timing[1]) {
+					cycles[1]++;
+					if (cycles[1] >= divisor[1]) {
+						cycles[1] = 0;
+						increment(1);
+					}
 				}
-
-				if (active[2]) {
-					TIMER_COUNTUP_TIMING(2, 1, 0x20)
+				if (active[2] && !countup_timing[2]) {
+					cycles[2]++;
+					if (cycles[2] >= divisor[2]) {
+						cycles[2] = 0;
+						increment(2);
+					}
 				}
-
-				if (active[3]) {
-					TIMER_COUNTUP_TIMING(3, 2, 0x40)
+				if (active[3] && !countup_timing[3]) {
+					cycles[3]++;
+					if (cycles[3] >= divisor[3]) {
+						cycles[3] = 0;
+						increment(3);
+					}
 				}
-
-				#undef TIMER_INCREMENT
-				#undef TIMER_ADD_CYCLE
-				#undef TIMER_COUNTUP_TIMING
 			}
 		} timers;
 
@@ -674,6 +680,7 @@ namespace Limeboy
 
 		/** Main **/
 		static inline bool must_log = false;
+		static inline bool draw_frame = true;
 		AGB() { }
 
 		void reset()
