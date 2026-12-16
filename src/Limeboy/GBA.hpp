@@ -9,6 +9,7 @@
 
 // #define USE_SCHEDULER
 // #define SKIP_GBA_BIOS
+// #define GBA_DEBUG
 
 #include <vector>
 
