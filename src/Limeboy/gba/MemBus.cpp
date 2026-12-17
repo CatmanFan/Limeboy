@@ -450,35 +450,31 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 			dma_update(3);
 			break;
 
-		// TMxD
-		case 0x100:
-		case 0x104:
-		case 0x108:
-		case 0x10C:
-		{
-			uint8_t i = (addr - 0x100) / 4;
-			AGB::timers.reload[i] = value;
-			IO[addr] = AGB::timers.counter[i] & 0xFF;
-			IO[addr+1] = AGB::timers.counter[i] >> 8;
-			break;
-		}
-
 		// TMxCNT
 		case 0x102:
 		case 0x106:
 		case 0x10A:
 		case 0x10E:
 		{
-			uint8_t i = (addr - 0x102) / 4;
+			uint8_t i = (addr & 0x00C) >> 2;
+			bool prev_active = AGB::timers.active[i];
 			uint8_t divisor = value & 3;
+
+			AGB::timers.active[i] = value & 0b10000000;
+			AGB::timers.countup_timing[i] = value & 0b00000100;
+			AGB::timers.irq[i] = value & 0b01000000;
 			AGB::timers.divisor[i] = divisor == 3 ? 1024
 								   : divisor == 2 ? 256
 								   : divisor == 1 ? 64
 								   : 1;
-			AGB::timers.divisor[i] <<= 24;
-			AGB::timers.countup_timing[i] = value & 0b00000100;
-			AGB::timers.irq[i] = value & 0b01000000;
-			AGB::timers.active[i] = value & 0b10000000;
+
+			if (!prev_active && AGB::timers.active[i])
+			{
+				AGB::timers.cycles[i] = AGB::timers.divisor[i];
+				AGB::timers.counter[i] = AGB::timers.reload[i];
+				IO[(addr & ~2)] = AGB::timers.counter[i] & 0xFF;
+				IO[(addr & ~2)+1] = AGB::timers.counter[i] >> 8;
+			}
 			break;
 		}
 	}
@@ -635,6 +631,11 @@ void Limeboy::AGB::MemBus::write16(uint32_t addr, uint16_t value, bool update_re
 				IO[addr] &= ~(value & 0xFF);
 				IO[addr+1] &= ~(value >> 8);
 			}
+			else if (addr == 0x100 || addr == 0x104 || addr == 0x108 || addr == 0x10C)
+			{
+				// TMxD
+				AGB::timers.reload[(addr & 0x00F) >> 2] = value;
+			}
 			else
 			{
 				IO[addr] = value & 0xFF;
@@ -706,6 +707,16 @@ void Limeboy::AGB::MemBus::write32(uint32_t addr, uint32_t value, bool update_re
 				IO[addr+1] = value >> 8 & 0xFF;
 				IO[addr+2] &= ~(value >> 16 & 0xFF);
 				IO[addr+3] &= ~(value >> 24 & 0xFF);
+			}
+			else if (addr == 0x100 || addr == 0x104 || addr == 0x108 || addr == 0x10C)
+			{
+				// TMxD
+				AGB::timers.reload[(addr & 0x00F) >> 2] = value & 0xFFFF;
+
+				// TMxCNT
+				IO[addr+2] = value >> 16 & 0xFF;
+				IO[addr+3] = value >> 24 & 0xFF;
+				update_io(addr+2);
 			}
 			else
 			{

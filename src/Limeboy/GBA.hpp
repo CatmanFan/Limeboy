@@ -599,8 +599,8 @@ namespace Limeboy
 			void reset()
 			{
 				active[0] = active[1] = active[2] = active[3] = false;
-				cycles[0] = cycles[1] = cycles[2] = cycles[3] = 0;
-				divisor[0] = divisor[1] = divisor[2] = divisor[3] = 16777216;
+				cycles[0] = cycles[1] = cycles[2] = cycles[3] = 1;
+				divisor[0] = divisor[1] = divisor[2] = divisor[3] = 1;
 				counter[0] = counter[1] = counter[2] = counter[3] = 0;
 				reload[0] = reload[1] = reload[2] = reload[3] = 0;
 			}
@@ -614,40 +614,46 @@ namespace Limeboy
 						increment(n+1);
 					if (irq[n])
 						AGB::bus.IO[0x202] |= 0x08 << n;
+
+					// if (AGB::apu.Ch_DMA[0].timer == n && AGB::bus.DMA[1].timing_mode == 3 && AGB::bus.DMA[1].dest_addr == 0x040000A0)
+						// AGB::bus.dma_call(1);
+					// if (AGB::apu.Ch_DMA[1].timer == n && AGB::bus.DMA[2].timing_mode == 3 && (AGB::bus.DMA[2].dest_addr == 0x040000A0 || AGB::bus.DMA[2].dest_addr == 0x040000A4))
+						// AGB::bus.dma_call(2);
 				}
 				else
 					counter[n]++;
 
-				AGB::bus.write16(0x04000100 + (n << 2), counter[n], false);
+				AGB::bus.IO[0x100 + (n << 2)] = counter[n] & 0xFF;
+				AGB::bus.IO[0x101 + (n << 2)] = counter[n] >> 8;
 			}
 
 			void step()
 			{
 				if (active[0]) {
-					cycles[0]++;
-					if (cycles[0] >= divisor[0]) {
-						cycles[0] = 0;
+					cycles[0]--;
+					if (cycles[0] <= 0) {
+						cycles[0] = divisor[0];
 						increment(0);
 					}
 				}
 				if (active[1] && !countup_timing[1]) {
-					cycles[1]++;
-					if (cycles[1] >= divisor[1]) {
-						cycles[1] = 0;
+					cycles[1]--;
+					if (cycles[1] <= 0) {
+						cycles[1] = divisor[1];
 						increment(1);
 					}
 				}
 				if (active[2] && !countup_timing[2]) {
-					cycles[2]++;
-					if (cycles[2] >= divisor[2]) {
-						cycles[2] = 0;
+					cycles[2]--;
+					if (cycles[2] <= 0) {
+						cycles[2] = divisor[2];
 						increment(2);
 					}
 				}
 				if (active[3] && !countup_timing[3]) {
-					cycles[3]++;
-					if (cycles[3] >= divisor[3]) {
-						cycles[3] = 0;
+					cycles[3]--;
+					if (cycles[3] <= 0) {
+						cycles[3] = divisor[3];
 						increment(3);
 					}
 				}
@@ -696,7 +702,6 @@ namespace Limeboy
 			memset(bus.SRAM, 0, sizeof(bus.SRAM));
 
 			bus.IO[0x130] = bus.IO[0x131] = 0xFF; // KEYINPUT
-			bus.IO[0x089] = 0x02; // SOUNDBIAS
 
 			ppu.reset();
 			apu.reset();
@@ -714,6 +719,7 @@ namespace Limeboy
 				cpu.R13_irq = 0x03007FA0;
 				cpu.R13_svc = 0x03007FE0;
 				bus.IO[0x300] = 0x01; // POSTFLG
+				bus.IO[0x089] = 0x02; // SOUNDBIAS
 			}
 			#endif
 		}
@@ -757,12 +763,13 @@ namespace Limeboy
 			#ifdef USE_SCHEDULER
 			int cycles_to_hBlankStart = 1006;
 			int cycles_to_hBlankEnd = 1232;
-			uint8_t line = 228;
+			int cycles_to_refresh = 280896;
 			do
 			{
 				int cycles = cpu.run(std::min(cycles_to_hBlankStart, cycles_to_hBlankEnd));
 				cycles_to_hBlankStart -= cycles;
 				cycles_to_hBlankEnd -= cycles;
+				cycles_to_refresh -= cycles;
 				if (cycles_to_hBlankStart <= 0)
 				{
 					ppu.hBlank_start();
@@ -772,9 +779,8 @@ namespace Limeboy
 				{
 					ppu.hBlank_end();
 					cycles_to_hBlankEnd += 1232;
-					line--;
 				}
-			} while (line != 0);
+			} while (cycles_to_refresh > 0);
 			#else
 			for (int i = 0; i < 280896; i++)
 				step();
