@@ -319,7 +319,7 @@ void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 	BG[3].draw_scanline(scanline);
 	OBJ.draw_scanline(scanline);
 
-	uint8_t BLDCNT_type = IO_BLDCNT_L >> 6 & 3;
+	uint8_t BLDCNT_type;
 	uint8_t BLDCNT_firstTarget = IO_BLDCNT_L & 0b111111;
 	uint8_t BLDCNT_secondTarget = IO_BLDCNT_H & 0b111111;
 
@@ -392,7 +392,8 @@ void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 
 		uint16_t rgb555 = AGB::bus.PalRAM[0] | (AGB::bus.PalRAM[1] << 8);
 		uint16_t rgb555_B = rgb555;
-		bool BLDCNT_needsBlending = BLDCNT_type > 1 && (BLDCNT_firstTarget & 0b100000);
+		BLDCNT_type = IO_BLDCNT_L >> 6 & 3;
+		bool BLDCNT_needsBlending = windowFlags_fx && BLDCNT_type > 1 && (BLDCNT_firstTarget & 0b100000);
 
 		// ******************************
 		// Circle through each layer by priority
@@ -413,37 +414,78 @@ void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 			{
 				rgb555_B = rgb555 = OBJ.buffer[pixelPos];
 
-				if (BLDCNT_type == 1 && ((BLDCNT_firstTarget & 0b010000) || OBJ.attr[OBJ.displayed[x]].visibility == OBJ::ObjAttr::ObjMode::SemiTransparent))
-				{
-					BLDCNT_needsBlending = false;
-					if ((BLDCNT_secondTarget & 0b000001) && !(BG[0].buffer[pixelPos] & 0x8000)) {
-						rgb555_B = BG[0].buffer[pixelPos];
-						BLDCNT_needsBlending = true;
-						break;
+				if (windowFlags_fx) {
+					if (OBJ.attr[OBJ.displayed[x]].visibility == OBJ::ObjAttr::ObjMode::SemiTransparent)
+					{
+						if ((BLDCNT_secondTarget & 0b000001) && !(BG[0].buffer[pixelPos] & 0x8000))
+						{
+							rgb555_B = BG[0].buffer[pixelPos];
+							BLDCNT_needsBlending = true;
+							BLDCNT_type = 1;
+							break;
+						}
+						else if ((BLDCNT_secondTarget & 0b000010) && !(BG[1].buffer[pixelPos] & 0x8000))
+						{
+							rgb555_B = BG[1].buffer[pixelPos];
+							BLDCNT_needsBlending = true;
+							BLDCNT_type = 1;
+							break;
+						}
+						else if ((BLDCNT_secondTarget & 0b000100) && !(BG[2].buffer[pixelPos] & 0x8000))
+						{
+							rgb555_B = BG[2].buffer[pixelPos];
+							BLDCNT_needsBlending = true;
+							BLDCNT_type = 1;
+							break;
+						}
+						else if ((BLDCNT_secondTarget & 0b001000) && !(BG[3].buffer[pixelPos] & 0x8000))
+						{
+							rgb555_B = BG[3].buffer[pixelPos];
+							BLDCNT_needsBlending = true;
+							BLDCNT_type = 1;
+							break;
+						}
+						else if (BLDCNT_secondTarget & 0b100000)
+						{
+							rgb555_B = AGB::bus.PalRAM[0] | (AGB::bus.PalRAM[1] << 8);
+							BLDCNT_needsBlending = true;
+							BLDCNT_type = 1;
+							break;
+						}
 					}
-					if ((BLDCNT_secondTarget & 0b000010) && !(BG[1].buffer[pixelPos] & 0x8000)) {
-						rgb555_B = BG[1].buffer[pixelPos];
-						BLDCNT_needsBlending = true;
-						break;
+
+					if (BLDCNT_type == 1 && (BLDCNT_firstTarget & 0b010000))
+					{
+						BLDCNT_needsBlending = false;
+						if ((BLDCNT_secondTarget & 0b000001) && !(BG[0].buffer[pixelPos] & 0x8000)) {
+							rgb555_B = BG[0].buffer[pixelPos];
+							BLDCNT_needsBlending = true;
+							break;
+						}
+						if ((BLDCNT_secondTarget & 0b000010) && !(BG[1].buffer[pixelPos] & 0x8000)) {
+							rgb555_B = BG[1].buffer[pixelPos];
+							BLDCNT_needsBlending = true;
+							break;
+						}
+						if ((BLDCNT_secondTarget & 0b000100) && !(BG[2].buffer[pixelPos] & 0x8000)) {
+							rgb555_B = BG[2].buffer[pixelPos];
+							BLDCNT_needsBlending = true;
+							break;
+						}
+						if ((BLDCNT_secondTarget & 0b001000) && !(BG[3].buffer[pixelPos] & 0x8000)) {
+							rgb555_B = BG[3].buffer[pixelPos];
+							BLDCNT_needsBlending = true;
+							break;
+						}
+						if (BLDCNT_secondTarget & 0b100000) {
+							rgb555_B = AGB::bus.PalRAM[0] | (AGB::bus.PalRAM[1] << 8);
+							BLDCNT_needsBlending = true;
+							break;
+						}
 					}
-					if ((BLDCNT_secondTarget & 0b000100) && !(BG[2].buffer[pixelPos] & 0x8000)) {
-						rgb555_B = BG[2].buffer[pixelPos];
-						BLDCNT_needsBlending = true;
-						break;
-					}
-					if ((BLDCNT_secondTarget & 0b001000) && !(BG[3].buffer[pixelPos] & 0x8000)) {
-						rgb555_B = BG[3].buffer[pixelPos];
-						BLDCNT_needsBlending = true;
-						break;
-					}
-					if (BLDCNT_secondTarget & 0b100000) {
-						rgb555_B = AGB::bus.PalRAM[0] | (AGB::bus.PalRAM[1] << 8);
-						BLDCNT_needsBlending = true;
-						break;
-					}
+					else
+						BLDCNT_needsBlending = BLDCNT_firstTarget & 0b010000;
 				}
-				else
-					BLDCNT_needsBlending = BLDCNT_firstTarget & 0b010000;
 
 				break;
 			}
@@ -451,32 +493,34 @@ void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 			{
 				rgb555_B = rgb555 = BG[0].buffer[pixelPos];
 
-				if (BLDCNT_type == 1 && (BLDCNT_firstTarget & 0b000001))
-				{
-					BLDCNT_needsBlending = false;
-					if ((BLDCNT_secondTarget & 0b000010) && !(BG[1].buffer[pixelPos] & 0x8000)) {
-						rgb555_B = BG[1].buffer[pixelPos];
-						BLDCNT_needsBlending = true;
-						break;
+				if (windowFlags_fx) {
+					if (BLDCNT_type == 1 && (BLDCNT_firstTarget & 0b000001))
+					{
+						BLDCNT_needsBlending = false;
+						if ((BLDCNT_secondTarget & 0b000010) && !(BG[1].buffer[pixelPos] & 0x8000)) {
+							rgb555_B = BG[1].buffer[pixelPos];
+							BLDCNT_needsBlending = true;
+							break;
+						}
+						if ((BLDCNT_secondTarget & 0b000100) && !(BG[2].buffer[pixelPos] & 0x8000)) {
+							rgb555_B = BG[2].buffer[pixelPos];
+							BLDCNT_needsBlending = true;
+							break;
+						}
+						if ((BLDCNT_secondTarget & 0b001000) && !(BG[3].buffer[pixelPos] & 0x8000)) {
+							rgb555_B = BG[3].buffer[pixelPos];
+							BLDCNT_needsBlending = true;
+							break;
+						}
+						if (BLDCNT_secondTarget & 0b100000) {
+							rgb555_B = AGB::bus.PalRAM[0] | (AGB::bus.PalRAM[1] << 8);
+							BLDCNT_needsBlending = true;
+							break;
+						}
 					}
-					if ((BLDCNT_secondTarget & 0b000100) && !(BG[2].buffer[pixelPos] & 0x8000)) {
-						rgb555_B = BG[2].buffer[pixelPos];
-						BLDCNT_needsBlending = true;
-						break;
-					}
-					if ((BLDCNT_secondTarget & 0b001000) && !(BG[3].buffer[pixelPos] & 0x8000)) {
-						rgb555_B = BG[3].buffer[pixelPos];
-						BLDCNT_needsBlending = true;
-						break;
-					}
-					if (BLDCNT_secondTarget & 0b100000) {
-						rgb555_B = AGB::bus.PalRAM[0] | (AGB::bus.PalRAM[1] << 8);
-						BLDCNT_needsBlending = true;
-						break;
-					}
+					else
+						BLDCNT_needsBlending = BLDCNT_firstTarget & 0b000001;
 				}
-				else
-					BLDCNT_needsBlending = BLDCNT_firstTarget & 0b000001;
 
 				break;
 			}
@@ -484,27 +528,29 @@ void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 			{
 				rgb555_B = rgb555 = BG[1].buffer[pixelPos];
 
-				if (BLDCNT_type == 1 && (BLDCNT_firstTarget & 0b000010))
-				{
-					BLDCNT_needsBlending = false;
-					if ((BLDCNT_secondTarget & 0b000100) && !(BG[2].buffer[pixelPos] & 0x8000)) {
-						rgb555_B = BG[2].buffer[pixelPos];
-						BLDCNT_needsBlending = true;
-						break;
+				if (windowFlags_fx) {
+					if (BLDCNT_type == 1 && (BLDCNT_firstTarget & 0b000010))
+					{
+						BLDCNT_needsBlending = false;
+						if ((BLDCNT_secondTarget & 0b000100) && !(BG[2].buffer[pixelPos] & 0x8000)) {
+							rgb555_B = BG[2].buffer[pixelPos];
+							BLDCNT_needsBlending = true;
+							break;
+						}
+						if ((BLDCNT_secondTarget & 0b001000) && !(BG[3].buffer[pixelPos] & 0x8000)) {
+							rgb555_B = BG[3].buffer[pixelPos];
+							BLDCNT_needsBlending = true;
+							break;
+						}
+						if (BLDCNT_secondTarget & 0b100000) {
+							rgb555_B = AGB::bus.PalRAM[0] | (AGB::bus.PalRAM[1] << 8);
+							BLDCNT_needsBlending = true;
+							break;
+						}
 					}
-					if ((BLDCNT_secondTarget & 0b001000) && !(BG[3].buffer[pixelPos] & 0x8000)) {
-						rgb555_B = BG[3].buffer[pixelPos];
-						BLDCNT_needsBlending = true;
-						break;
-					}
-					if (BLDCNT_secondTarget & 0b100000) {
-						rgb555_B = AGB::bus.PalRAM[0] | (AGB::bus.PalRAM[1] << 8);
-						BLDCNT_needsBlending = true;
-						break;
-					}
+					else
+						BLDCNT_needsBlending = BLDCNT_firstTarget & 0b000010;
 				}
-				else
-					BLDCNT_needsBlending = BLDCNT_firstTarget & 0b000010;
 
 				break;
 			}
@@ -512,22 +558,24 @@ void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 			{
 				rgb555_B = rgb555 = BG[2].buffer[pixelPos];
 
-				if (BLDCNT_type == 1 && (BLDCNT_firstTarget & 0b000100))
-				{
-					BLDCNT_needsBlending = false;
-					if ((BLDCNT_secondTarget & 0b001000) && !(BG[3].buffer[pixelPos] & 0x8000)) {
-						rgb555_B = BG[3].buffer[pixelPos];
-						BLDCNT_needsBlending = true;
-						break;
+				if (windowFlags_fx) {
+					if (BLDCNT_type == 1 && (BLDCNT_firstTarget & 0b000100))
+					{
+						BLDCNT_needsBlending = false;
+						if ((BLDCNT_secondTarget & 0b001000) && !(BG[3].buffer[pixelPos] & 0x8000)) {
+							rgb555_B = BG[3].buffer[pixelPos];
+							BLDCNT_needsBlending = true;
+							break;
+						}
+						if (BLDCNT_secondTarget & 0b100000) {
+							rgb555_B = AGB::bus.PalRAM[0] | (AGB::bus.PalRAM[1] << 8);
+							BLDCNT_needsBlending = true;
+							break;
+						}
 					}
-					if (BLDCNT_secondTarget & 0b100000) {
-						rgb555_B = AGB::bus.PalRAM[0] | (AGB::bus.PalRAM[1] << 8);
-						BLDCNT_needsBlending = true;
-						break;
-					}
+					else
+						BLDCNT_needsBlending = BLDCNT_firstTarget & 0b000100;
 				}
-				else
-					BLDCNT_needsBlending = BLDCNT_firstTarget & 0b000100;
 
 				break;
 			}
@@ -535,22 +583,25 @@ void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 			{
 				rgb555_B = rgb555 = BG[3].buffer[pixelPos];
 
-				if (BLDCNT_type == 1 && (BLDCNT_firstTarget & 0b001000))
-				{
-					if (BLDCNT_secondTarget & 0b100000) {
-						rgb555_B = AGB::bus.PalRAM[0] | (AGB::bus.PalRAM[1] << 8);
-						BLDCNT_needsBlending = true;
-					} else
-						BLDCNT_needsBlending = false;
+				if (windowFlags_fx) {
+					if (BLDCNT_type == 1 && (BLDCNT_firstTarget & 0b001000))
+					{
+						if (BLDCNT_secondTarget & 0b100000) {
+							rgb555_B = AGB::bus.PalRAM[0] | (AGB::bus.PalRAM[1] << 8);
+							BLDCNT_needsBlending = true;
+						} else
+							BLDCNT_needsBlending = false;
+					}
+					else
+						BLDCNT_needsBlending = BLDCNT_firstTarget & 0b001000;
 				}
-				else
-					BLDCNT_needsBlending = BLDCNT_firstTarget & 0b001000;
 
 				break;
 			}
 
 			#undef RGB_APPLY
 		}
+
 		// ******************************
 
 		// Convert to RGB888
@@ -558,7 +609,7 @@ void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 		uint8_t g = (rgb555 >> 5 & 0x1F);
 		uint8_t b = (rgb555 >> 10 & 0x1F);
 
-		if (windowFlags_fx && BLDCNT_needsBlending)
+		if (BLDCNT_needsBlending)
 		{
 			switch (BLDCNT_type)
 			{
