@@ -6,8 +6,7 @@
 #define C_CYCLE(V) (V) /* Co-processor interaction (on GBA this returns an error) */
 // Normally these should run the rest of the hardware for however many cycles each operation took, then continue with the CPU instruction(?)
 
-// CPSR condition codes are NZCV (negative or less than; zero; carry/borrow/extend; overflow) on upper bits.
-#define CPSR_FLAG(FLAG, BOOL) { CPSR &= ~(FLAG); if (BOOL) CPSR |= (FLAG); }
+#define CPSR_FLAG(FLAG, BOOL) { if (BOOL) CPSR = CPSR | (FLAG); else CPSR = CPSR & ~(FLAG); }
 
 #define ARM_COND_NAME	(instr.word & 0xF0000000) == 0x00000000 ? "EQ" : \
 						(instr.word & 0xF0000000) == 0x10000000 ? "NE" : \
@@ -29,17 +28,18 @@ using namespace Limeboy;
 
 #ifdef GBA_DEBUG
 #include <stdarg.h>
-static void CPU_LOG(const bool must_log, const uint32_t pc, const char* fmt, ...)
+static inline void CPU_LOG(const bool must_log, const uint32_t pc, const char* fmt, ...)
 {
-	if (!must_log) return;
-
-	// Copy arguments to string and allocate buffer
-	char szBuff[512];
-	va_list args;
-	va_start(args, fmt);
-	vsnprintf(szBuff, sizeof(szBuff), fmt, args);
-	va_end(args);
-	printf("[ARMv4:%08X] %s\n", (unsigned int)pc, szBuff);
+	if (must_log)
+	{
+		// Copy arguments to string and allocate buffer
+		char szBuff[512];
+		va_list args;
+		va_start(args, fmt);
+		vsnprintf(szBuff, sizeof(szBuff), fmt, args);
+		va_end(args);
+		printf("[ARMv4:%08X] %s\n", (unsigned int)pc, szBuff);
+	}
 }
 #endif
 

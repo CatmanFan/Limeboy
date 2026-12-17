@@ -7,8 +7,8 @@
 #include <cassert>
 #include <stdarg.h>
 
-// #define USE_SCHEDULER
-// #define SKIP_GBA_BIOS
+// #define AGB_USE_SCHEDULER
+// #define AGB_SKIP_BIOS
 // #define GBA_DEBUG
 
 #include <vector>
@@ -313,7 +313,7 @@ namespace Limeboy
 				}
 			}
 
-			#ifdef USE_SCHEDULER
+			#ifdef AGB_USE_SCHEDULER
 			int run(int cycles)
 			{
 				int cycle_count = cycles;
@@ -507,14 +507,12 @@ namespace Limeboy
 
 			struct
 			{
-				bool halfVolume;
+				bool doubleVolume;
 				bool leftSound;
 				bool rightSound;
 				uint8_t timer;
 				int cycles;
 			} Ch_DMA[2];
-
-			std::vector<int8_t> PCM[2];
 
 			APU();
 			~APU();
@@ -586,75 +584,82 @@ namespace Limeboy
 
 		struct Timers
 		{
-			uint16_t counter[4];
-			uint16_t reload[4];
-			int divisor[4];
-			int cycles[4];
-			bool countup_timing[4];
-			bool irq[4];
-			bool active[4];
+			struct
+			{
+				uint16_t counter;
+				uint16_t reload;
+				uint16_t divisor;
+				int cycles;
+				bool countup_timing:1;
+				bool irq:1;
+				bool active:1;
+			} t[4];
 
 			Timers() { reset(); }
 
 			void reset()
 			{
-				active[0] = active[1] = active[2] = active[3] = false;
-				cycles[0] = cycles[1] = cycles[2] = cycles[3] = 1;
-				divisor[0] = divisor[1] = divisor[2] = divisor[3] = 1;
-				counter[0] = counter[1] = counter[2] = counter[3] = 0;
-				reload[0] = reload[1] = reload[2] = reload[3] = 0;
+				t[0] = { 0 };
+				t[1] = { 0 };
+				t[2] = { 0 };
+				t[3] = { 0 };
 			}
 
-			void increment(int n)
+			inline void increment(int i)
 			{
-				if (counter[n] == 0xFFFF)
+				if (t[i].counter == 0xFFFF)
 				{
-					counter[n] = reload[n];
-					if (n < 3 && countup_timing[n+1])
-						increment(n+1);
-					if (irq[n])
-						AGB::bus.IO[0x202] |= 0x08 << n;
+					t[i].counter = t[i].reload;
+					if (t[(i+1) & 3].countup_timing) increment((i+1) & 3);
+					if (t[i].irq) AGB::bus.IO[0x202] |= 0x08 << i;
 
-					// if (AGB::apu.Ch_DMA[0].timer == n && AGB::bus.DMA[1].timing_mode == 3 && AGB::bus.DMA[1].dest_addr == 0x040000A0)
+					// if (AGB::apu.Ch_DMA[0].timer == i && AGB::bus.DMA[1].timing_mode == 3 && AGB::bus.DMA[1].dest_addr == 0x040000A0)
 						// AGB::bus.dma_call(1);
-					// if (AGB::apu.Ch_DMA[1].timer == n && AGB::bus.DMA[2].timing_mode == 3 && (AGB::bus.DMA[2].dest_addr == 0x040000A0 || AGB::bus.DMA[2].dest_addr == 0x040000A4))
+					// if (AGB::apu.Ch_DMA[1].timer == i && AGB::bus.DMA[2].timing_mode == 3 && (AGB::bus.DMA[2].dest_addr == 0x040000A0 || AGB::bus.DMA[2].dest_addr == 0x040000A4))
 						// AGB::bus.dma_call(2);
 				}
 				else
-					counter[n]++;
+					t[i].counter++;
 
-				AGB::bus.IO[0x100 + (n << 2)] = counter[n] & 0xFF;
-				AGB::bus.IO[0x101 + (n << 2)] = counter[n] >> 8;
+				AGB::bus.IO[0x100 + (i << 2)] = t[i].counter & 0xFF;
+				AGB::bus.IO[0x101 + (i << 2)] = t[i].counter >> 8;
 			}
 
-			void step()
+			inline void add(int cycles)
 			{
-				if (active[0]) {
-					cycles[0]--;
-					if (cycles[0] <= 0) {
-						cycles[0] = divisor[0];
+				if (t[0].active)
+				{
+					t[0].cycles += cycles;
+					while (t[0].cycles >= t[0].divisor) {
 						increment(0);
+						t[0].cycles -= t[0].divisor;
 					}
 				}
-				if (active[1] && !countup_timing[1]) {
-					cycles[1]--;
-					if (cycles[1] <= 0) {
-						cycles[1] = divisor[1];
+
+				if (t[1].active && !t[1].countup_timing)
+				{
+					t[1].cycles += cycles;
+					while (t[1].cycles >= t[1].divisor) {
 						increment(1);
+						t[1].cycles -= t[1].divisor;
 					}
 				}
-				if (active[2] && !countup_timing[2]) {
-					cycles[2]--;
-					if (cycles[2] <= 0) {
-						cycles[2] = divisor[2];
+
+				if (t[2].active && !t[2].countup_timing)
+				{
+					t[2].cycles += cycles;
+					while (t[2].cycles >= t[2].divisor) {
 						increment(2);
+						t[2].cycles -= t[2].divisor;
 					}
 				}
-				if (active[3] && !countup_timing[3]) {
-					cycles[3]--;
-					if (cycles[3] <= 0) {
-						cycles[3] = divisor[3];
+
+				if (t[3].active && !t[3].countup_timing)
+				{
+					t[3].cycles += cycles;
+					while (t[3].cycles >= t[3].divisor) {
 						increment(3);
+						t[3].cycles -= t[3].divisor;
 					}
 				}
 			}
@@ -699,7 +704,7 @@ namespace Limeboy
 			memset(bus.PalRAM, 0, sizeof(bus.PalRAM));
 			memset(bus.VRAM, 0, sizeof(bus.VRAM));
 			memset(bus.OAM, 0, sizeof(bus.OAM));
-			memset(bus.SRAM, 0, sizeof(bus.SRAM));
+			// memset(bus.SRAM, 0, sizeof(bus.SRAM));
 
 			bus.IO[0x130] = bus.IO[0x131] = 0xFF; // KEYINPUT
 
@@ -707,12 +712,17 @@ namespace Limeboy
 			apu.reset();
 			timers.reset();
 
-			#ifdef SKIP_GBA_BIOS
+			#ifdef AGB_SKIP_BIOS
 			int data = 0;
 			for (int i = 0; i < 256; i++)
 				data += bus.FlashROM[i];
 			if (data > 0)
 			{
+			#else
+			if ((bus.FlashROM[0] || bus.FlashROM[1]) && (bus.FlashROM[0x9C] & 0x7B) != 0x21 && (bus.FlashROM[0x9E] & 0xFC) != 0xF8)
+			{
+				printf("[Cart] Warning: Bad Nintendo logo, skipping BIOS intro\n");
+			#endif
 				// skip BIOS boot sequence
 				cpu.R[15] = 0x08000000;
 				cpu.R[13] = 0x03007F00;
@@ -721,7 +731,6 @@ namespace Limeboy
 				bus.IO[0x300] = 0x01; // POSTFLG
 				bus.IO[0x089] = 0x02; // SOUNDBIAS
 			}
-			#endif
 		}
 
 		void step()
@@ -729,7 +738,7 @@ namespace Limeboy
 			cpu.step();
 			ppu.step();
 			// apu.step();
-			timers.step();
+			timers.add(1);
 		}
 
 		void run_frame()
@@ -760,7 +769,7 @@ namespace Limeboy
 					bus.IO[0x201] |= 0x10;
 			}
 
-			#ifdef USE_SCHEDULER
+			#ifdef AGB_USE_SCHEDULER
 			int cycles_to_hBlankStart = 1006;
 			int cycles_to_hBlankEnd = 1232;
 			int cycles_to_refresh = 280896;
@@ -780,6 +789,7 @@ namespace Limeboy
 					ppu.hBlank_end();
 					cycles_to_hBlankEnd += 1232;
 				}
+				timers.add(cycles);
 			} while (cycles_to_refresh > 0);
 			#else
 			for (int i = 0; i < 280896; i++)

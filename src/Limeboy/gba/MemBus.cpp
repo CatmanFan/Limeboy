@@ -426,9 +426,11 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 			break;
 
 		case 0x082:
+			AGB::apu.Ch_DMA[0].doubleVolume = value & 0x0004;
 			AGB::apu.Ch_DMA[0].rightSound = value & 0x0100;
 			AGB::apu.Ch_DMA[0].leftSound = value & 0x0200;
 			AGB::apu.Ch_DMA[0].timer = value >> 10 & 1;
+			AGB::apu.Ch_DMA[1].doubleVolume = value & 0x0008;
 			AGB::apu.Ch_DMA[1].rightSound = value & 0x1000;
 			AGB::apu.Ch_DMA[1].leftSound = value & 0x2000;
 			AGB::apu.Ch_DMA[1].timer = value >> 14 & 1;
@@ -457,23 +459,24 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 		case 0x10E:
 		{
 			uint8_t i = (addr & 0x00C) >> 2;
-			bool prev_active = AGB::timers.active[i];
-			uint8_t divisor = value & 3;
 
-			AGB::timers.active[i] = value & 0b10000000;
-			AGB::timers.countup_timing[i] = value & 0b00000100;
-			AGB::timers.irq[i] = value & 0b01000000;
-			AGB::timers.divisor[i] = divisor == 3 ? 1024
-								   : divisor == 2 ? 256
-								   : divisor == 1 ? 64
-								   : 1;
+			bool prev_active = AGB::timers.t[i].active;
+			AGB::timers.t[i].active = value & 0b10000000;
 
-			if (!prev_active && AGB::timers.active[i])
+			if (!prev_active && AGB::timers.t[i].active)
 			{
-				AGB::timers.cycles[i] = AGB::timers.divisor[i];
-				AGB::timers.counter[i] = AGB::timers.reload[i];
-				IO[(addr & ~2)] = AGB::timers.counter[i] & 0xFF;
-				IO[(addr & ~2)+1] = AGB::timers.counter[i] >> 8;
+				uint8_t divisor = value & 3;
+				AGB::timers.t[i].divisor = divisor == 3 ? 1024
+									   : divisor == 2 ? 256
+									   : divisor == 1 ? 64
+									   : 1;
+				AGB::timers.t[i].cycles = 0;
+				AGB::timers.t[i].countup_timing = value & 0b00000100;
+				AGB::timers.t[i].irq = value & 0b01000000;
+
+				AGB::timers.t[i].counter = AGB::timers.t[i].reload;
+				IO[(addr & ~2)] = AGB::timers.t[i].counter & 0xFF;
+				IO[(addr & ~2)+1] = AGB::timers.t[i].counter >> 8;
 			}
 			break;
 		}
@@ -634,7 +637,7 @@ void Limeboy::AGB::MemBus::write16(uint32_t addr, uint16_t value, bool update_re
 			else if (addr == 0x100 || addr == 0x104 || addr == 0x108 || addr == 0x10C)
 			{
 				// TMxD
-				AGB::timers.reload[(addr & 0x00F) >> 2] = value;
+				AGB::timers.t[(addr & 0x00F) >> 2].reload = value;
 			}
 			else
 			{
@@ -711,7 +714,7 @@ void Limeboy::AGB::MemBus::write32(uint32_t addr, uint32_t value, bool update_re
 			else if (addr == 0x100 || addr == 0x104 || addr == 0x108 || addr == 0x10C)
 			{
 				// TMxD
-				AGB::timers.reload[(addr & 0x00F) >> 2] = value & 0xFFFF;
+				AGB::timers.t[(addr & 0x00F) >> 2].reload = value & 0xFFFF;
 
 				// TMxCNT
 				IO[addr+2] = value >> 16 & 0xFF;

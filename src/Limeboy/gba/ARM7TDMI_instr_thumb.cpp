@@ -6,23 +6,24 @@
 #define C_CYCLE(V) (V) /* Co-processor interaction (on GBA this returns an error) */
 // Normally these should run the rest of the hardware for however many cycles each operation took, then continue with the CPU instruction(?)
 
-#define CPSR_FLAG(FLAG, BOOL) { CPSR &= ~(FLAG); if (BOOL) CPSR |= (FLAG); }
+#define CPSR_FLAG(FLAG, BOOL) { if (BOOL) CPSR |= (FLAG); else CPSR &= ~(FLAG); }
 
 using namespace Limeboy;
 
 #ifdef GBA_DEBUG
 #include <stdarg.h>
-static void CPU_LOG(const bool must_log, const uint32_t pc, const char* fmt, ...)
+static inline void CPU_LOG(const bool must_log, const uint32_t pc, const char* fmt, ...)
 {
-	if (!must_log) return;
-
-	// Copy arguments to string and allocate buffer
-	char szBuff[512];
-	va_list args;
-	va_start(args, fmt);
-	vsnprintf(szBuff, sizeof(szBuff), fmt, args);
-	va_end(args);
-	printf("[ARMv4:%08X] %s\n", (unsigned int)pc, szBuff);
+	if (must_log)
+	{
+		// Copy arguments to string and allocate buffer
+		char szBuff[512];
+		va_list args;
+		va_start(args, fmt);
+		vsnprintf(szBuff, sizeof(szBuff), fmt, args);
+		va_end(args);
+		printf("[ARMv4:%08X] %s\n", (unsigned int)pc, szBuff);
+	}
 }
 #endif
 
