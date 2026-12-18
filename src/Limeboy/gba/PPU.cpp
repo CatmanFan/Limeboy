@@ -29,12 +29,13 @@ void Limeboy::AGB::PPU::OBJ::draw_scanline(int scanline)
 		return;
 
 	// int cycleCost = (IO_DISPCNT_L & 0x20) ? 954 : 1210;
-	for (size_t obj = 0; obj < 128; obj++)
+	for (uint8_t objReal = 0; objReal < 128; objReal++)
 	{
 		int Y;
 		int dy;
 		int16_t PA, PB, PC, PD;
 		bool isAffine = false;
+		uint8_t obj = ~objReal & 127;
 
 		switch (attr[obj].type)
 		{
@@ -75,9 +76,6 @@ void Limeboy::AGB::PPU::OBJ::draw_scanline(int scanline)
 
 			if (isAffine)
 			{
-				if (buffer[pos+X] != 0x8000)
-					continue;
-
 				int boxW = attr[obj].type == ObjAttr::ObjType::AffineDouble ? attr[obj].w : attr[obj].w >> 1;
 
 				int dx = ((X - attr[obj].x) & 0x1FF) - boxW;
@@ -96,9 +94,13 @@ void Limeboy::AGB::PPU::OBJ::draw_scanline(int scanline)
 			{
 				X_tile = X;
 				X_target = attr[obj].h_flip ? (attr[obj].x + attr[obj].w - (X+1)) & 0x1FF : (attr[obj].x + X) & 0x1FF;
-				if (X_target < 0 || X_target >= GBA_LCD_WIDTH || buffer[pos+X_target] != 0x8000)
+
+				if (X_target < 0 || X_target >= GBA_LCD_WIDTH)
 					continue;
 			}
+
+			if (displayed[X_target] > 0 && attr[obj].priority > attr[displayed[X_target]].priority)
+				continue;
 
 			// Extract the tile number starting from tile #1
 			uint16_t selectedTile;
@@ -345,7 +347,7 @@ void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 		bool windowFlags_OBJ = true;
 		bool windowFlags_fx = true;
 
-		if (WIN[0].used || WIN[1].used)
+		if (WIN[0].used || WIN[1].used || WINOBJ.used)
 		{
 			bool in_Win0 = WIN[0].used && x >= WIN[0].x1 && x < WIN[0].x2 && scanline >= WIN[0].y1 && scanline < WIN[0].y2;
 			bool in_Win1 = WIN[1].used && x >= WIN[1].x1 && x < WIN[1].x2 && scanline >= WIN[1].y1 && scanline < WIN[1].y2;
@@ -400,15 +402,15 @@ void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 		// ******************************
 		for (int p = 0; p < 4; p++)
 		{
-			uint8_t priorityAttr_BG0 = BG[0].priority == p;
-			uint8_t priorityAttr_BG1 = BG[1].priority == p;
-			uint8_t priorityAttr_BG2 = BG[2].priority == p;
-			uint8_t priorityAttr_BG3 = BG[3].priority == p;
-			uint8_t priorityAttr_OBJ = priorityAttr_BG3 ? OBJ.attr[OBJ.displayed[x]].priority == p && p >= BG[3].priority
-									 : priorityAttr_BG2 ? OBJ.attr[OBJ.displayed[x]].priority == p && p >= BG[2].priority
-									 : priorityAttr_BG1 ? OBJ.attr[OBJ.displayed[x]].priority == p && p >= BG[1].priority
-									 : priorityAttr_BG0 ? OBJ.attr[OBJ.displayed[x]].priority == p && p >= BG[0].priority
-									 : OBJ.attr[OBJ.displayed[x]].priority == p;
+			bool priorityAttr_BG0 = BG[0].priority == p;
+			bool priorityAttr_BG1 = BG[1].priority == p;
+			bool priorityAttr_BG2 = BG[2].priority == p;
+			bool priorityAttr_BG3 = BG[3].priority == p;
+			bool priorityAttr_OBJ = priorityAttr_BG3 ? OBJ.attr[OBJ.displayed[x]].priority == p && p >= BG[3].priority
+								  : priorityAttr_BG2 ? OBJ.attr[OBJ.displayed[x]].priority == p && p >= BG[2].priority
+								  : priorityAttr_BG1 ? OBJ.attr[OBJ.displayed[x]].priority == p && p >= BG[1].priority
+								  : priorityAttr_BG0 ? OBJ.attr[OBJ.displayed[x]].priority == p && p >= BG[0].priority
+								  : OBJ.attr[OBJ.displayed[x]].priority == p;
 
 			if (priorityAttr_OBJ && windowFlags_OBJ && !(OBJ.buffer[pixelPos] & 0x8000))
 			{

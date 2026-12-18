@@ -496,7 +496,6 @@ void Limeboy::AGB::MemBus::update_oam(uint32_t addr)
 	AGB::ppu.OBJ.attr[i].y = attr0 & 0xFF;
 	AGB::ppu.OBJ.attr[i].type = (attr0 >> 8) & 3;
 	AGB::ppu.OBJ.attr[i].visibility = (attr0 >> 10) & 3;
-	AGB::ppu.OBJ.attr[i].mosaic = (attr0 >> 10) & 1;
 	AGB::ppu.OBJ.attr[i].mosaic = (attr0 >> 12) & 1;
 	AGB::ppu.OBJ.attr[i].is_8bpp = (attr0 >> 13) & 1;
 
@@ -666,7 +665,7 @@ void Limeboy::AGB::MemBus::write16(uint32_t addr, uint16_t value, bool update_re
 			OAM[addr] = value & 0xFF;
 			OAM[addr+1] = value >> 8;
 
-			if (((addr & 7) == 0x04 || (addr & 7) == 0x06) && update_reg)
+			if (((addr & 7) == 0x00 || (addr & 7) == 0x04) && update_reg)
 				update_oam(addr);
 			break;
 
