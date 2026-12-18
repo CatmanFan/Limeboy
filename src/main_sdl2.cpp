@@ -8,7 +8,7 @@
 #include <SDL2/SDL.h>
 #include "Limeboy/Limeboy.hpp"
 
-#define USE_IMGUI
+// #define USE_IMGUI
 #define AGB_MODE
 
 #include <chrono>
@@ -90,6 +90,10 @@ static FPSLimiter fpsLimiter;
 		SDL_Renderer* renderer = nullptr;
 		SDL_Texture* texture = nullptr;
 
+		int64_t m_elapsedTime = 0;
+		int64_t m_startTime = 0;
+		size_t m_frames = 0;
+
 	public:
 		void update(void* display_output, int width)
 		{
@@ -104,15 +108,33 @@ static FPSLimiter fpsLimiter;
 			}
 
 			SDL_RenderPresent(this->renderer);
+
+			m_frames++;
+			m_elapsedTime = std::chrono::high_resolution_clock::now().time_since_epoch().count() - m_startTime;
+			if (m_elapsedTime >= 1000000000)
+			{
+				char title[64];
+				sprintf(title, "Limeboy (%lld FPS)", m_frames);
+				SDL_SetWindowTitle(this->window, title);
+
+				m_startTime = std::chrono::high_resolution_clock::now().time_since_epoch().count();
+				m_elapsedTime = 0;
+				m_frames = 0;
+			}
 		}
 
 		SDL()
 		{
 			if (SDL_Init(SDL_INIT_VIDEO) == 0) {
 				SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
-				SDL_SetHint(SDL_HINT_RENDER_VSYNC, "1");
+				SDL_SetHint(SDL_HINT_RENDER_VSYNC, "0");
+				// SDL_SetHint(SDL_HINT_RENDER_VSYNC, "1");
 
+			#ifdef AGB_MODE
+				this->window = SDL_CreateWindow("Limeboy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 480, 320, SDL_WINDOW_RESIZABLE);
+			#else // DMG/CGB_MODE
 				this->window = SDL_CreateWindow("Limeboy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 320, 288, SDL_WINDOW_RESIZABLE);
+			#endif
 				this->renderer = SDL_CreateRenderer(this->window, -1, SDL_RENDERER_ACCELERATED | /*SDL_RENDERER_PRESENTVSYNC |*/ SDL_RENDERER_TARGETTEXTURE);
 			#ifdef AGB_MODE
 				this->texture = SDL_CreateTexture(this->renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STREAMING, 240, 160);
@@ -122,6 +144,7 @@ static FPSLimiter fpsLimiter;
 				SDL_SetTextureScaleMode(this->texture, SDL_ScaleModeNearest);
 
 				// SDL_SetRenderDrawBlendMode(this->renderer, SDL_BLENDMODE_BLEND);
+				m_startTime = std::chrono::high_resolution_clock::now().time_since_epoch().count();
 			}
 		}
 
@@ -246,25 +269,33 @@ int main(int argc, char** argv)
 					else
 					{
 					#ifdef AGB_MODE
-						if (e.key.keysym.sym == SDLK_x) gba.pad.a = e.key.state == SDL_PRESSED;
-						if (e.key.keysym.sym == SDLK_c) gba.pad.b = e.key.state == SDL_PRESSED;
-						if (e.key.keysym.sym == SDLK_SPACE) gba.pad.select = e.key.state == SDL_PRESSED;
-						if (e.key.keysym.sym == SDLK_RETURN) gba.pad.start = e.key.state == SDL_PRESSED;
-						if (e.key.keysym.sym == SDLK_RIGHT) gba.pad.right = e.key.state == SDL_PRESSED;
-						if (e.key.keysym.sym == SDLK_LEFT) gba.pad.left = e.key.state == SDL_PRESSED;
-						if (e.key.keysym.sym == SDLK_UP) gba.pad.up = e.key.state == SDL_PRESSED;
-						if (e.key.keysym.sym == SDLK_DOWN) gba.pad.down = e.key.state == SDL_PRESSED;
-						if (e.key.keysym.sym == SDLK_d) gba.pad.r = e.key.state == SDL_PRESSED;
-						if (e.key.keysym.sym == SDLK_s) gba.pad.l = e.key.state == SDL_PRESSED;
+						if (e.key.keysym.sym == SDLK_x)			gba.pad.a = e.key.state == SDL_PRESSED;
+						if (e.key.keysym.sym == SDLK_c)			gba.pad.b = e.key.state == SDL_PRESSED;
+						if (e.key.keysym.sym == SDLK_SPACE)		gba.pad.select = e.key.state == SDL_PRESSED;
+						if (e.key.keysym.sym == SDLK_RETURN)	gba.pad.start = e.key.state == SDL_PRESSED;
+						if (e.key.keysym.sym == SDLK_RIGHT)		gba.pad.right = e.key.state == SDL_PRESSED;
+						if (e.key.keysym.sym == SDLK_LEFT)		gba.pad.left = e.key.state == SDL_PRESSED;
+						if (e.key.keysym.sym == SDLK_UP)		gba.pad.up = e.key.state == SDL_PRESSED;
+						if (e.key.keysym.sym == SDLK_DOWN)		gba.pad.down = e.key.state == SDL_PRESSED;
+						if (e.key.keysym.sym == SDLK_d)			gba.pad.r = e.key.state == SDL_PRESSED;
+						if (e.key.keysym.sym == SDLK_s)			gba.pad.l = e.key.state == SDL_PRESSED;
 					#else // DMG/CGB_MODE
-						gameboy.b_a			= e.key.keysym.sym == SDLK_x && e.key.state == SDL_PRESSED;
-						gameboy.b_b			= e.key.keysym.sym == SDLK_c && e.key.state == SDL_PRESSED;
-						gameboy.b_start		= e.key.keysym.sym == SDLK_RETURN && e.key.state == SDL_PRESSED;
-						gameboy.b_select	= e.key.keysym.sym == SDLK_SPACE && e.key.state == SDL_PRESSED;
-						gameboy.b_up		= e.key.keysym.sym == SDLK_UP && e.key.state == SDL_PRESSED;
-						gameboy.b_down		= e.key.keysym.sym == SDLK_DOWN && e.key.state == SDL_PRESSED;
-						gameboy.b_left		= e.key.keysym.sym == SDLK_LEFT && e.key.state == SDL_PRESSED;
-						gameboy.b_right		= e.key.keysym.sym == SDLK_RIGHT && e.key.state == SDL_PRESSED;
+						if (e.key.keysym.sym == SDLK_x)			gameboy.b_a = e.key.keysym.sym == SDLK_x;
+						if (e.key.keysym.sym == SDLK_c)			gameboy.b_b = e.key.keysym.sym == SDLK_c;
+						if (e.key.keysym.sym == SDLK_RETURN)	gameboy.b_start = e.key.keysym.sym == SDLK_RETURN;
+						if (e.key.keysym.sym == SDLK_SPACE)		gameboy.b_select = e.key.keysym.sym == SDLK_SPACE;
+						if (e.key.keysym.sym == SDLK_UP)		gameboy.b_up = e.key.keysym.sym == SDLK_UP;
+						if (e.key.keysym.sym == SDLK_DOWN)		gameboy.b_down = e.key.keysym.sym == SDLK_DOWN;
+						if (e.key.keysym.sym == SDLK_LEFT)		gameboy.b_left = e.key.keysym.sym == SDLK_LEFT;
+						if (e.key.keysym.sym == SDLK_RIGHT)		gameboy.b_right = e.key.keysym.sym == SDLK_RIGHT;
+					#endif
+					#ifndef USE_IMGUI
+						#ifdef AGB_MODE
+							if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_r) gba.reset();
+						#else // DMG/CGB_MODE
+							if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_r) gameboy.reset();
+						#endif
+						if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_t) throttled = !throttled;
 					#endif
 					}
 					break;
@@ -453,6 +484,7 @@ int main(int argc, char** argv)
 
 			SDL_RenderPresent(renderer);
 		#elif defined(AGB_MODE)
+			screen.update(gba.get_video(), 240*sizeof(uint32_t));
 		#else // DMG/CGB_MODE
 			screen.update(gameboy.get_video(), 160*sizeof(uint32_t));
 		#endif
