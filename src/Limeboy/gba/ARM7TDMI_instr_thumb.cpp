@@ -8,8 +8,6 @@
 
 #define CPSR_FLAG(FLAG, BOOL) { if (BOOL) CPSR |= (FLAG); else CPSR &= ~(FLAG); }
 
-using namespace Limeboy;
-
 #ifdef GBA_DEBUG
 #include <stdarg.h>
 static inline void CPU_LOG(const bool must_log, const uint32_t pc, const char* fmt, ...)
@@ -773,10 +771,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(struct Pipeline &instr)
 
 			size_t operand = R[Rs];
 			if (op == 0b0101)
-			{
-				bool carry = (CPSR & fC) == fC;
-				operand += carry;
-			}
+				operand += (bool)(CPSR & fC);
 			result = R[Rd] + operand;
 
 			CPSR_FLAG(fN, result & 0x80000000)
@@ -797,10 +792,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(struct Pipeline &instr)
 			uint32_t operand = R[Rs];
 			result = R[Rd] - operand;
 			if (op == 0b0110)
-			{
-				bool carry = (CPSR & fC) != fC;
-				result -= carry;
-			}
+				result -= !(CPSR & fC);
 
 			CPSR_FLAG(fN, result & 0x80000000)
 			CPSR_FLAG(fZ, result == 0)

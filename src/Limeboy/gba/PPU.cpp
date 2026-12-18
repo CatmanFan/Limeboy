@@ -167,7 +167,7 @@ void Limeboy::AGB::PPU::BG::draw_scanline(int scanline)
 		case 1:
 		case 2:
 		{
-			if (affine.enabled)
+			if (has_affine)
 			{
 				/*for (int x = 0; x < GBA_LCD_WIDTH; x++)
 				{
@@ -712,7 +712,10 @@ void Limeboy::AGB::PPU::hBlank_end()
 	if (y_current == 227)
 		IO_DISPSTAT &= ~0b000'001;
 	if (y_current >= 228)
+	{
 		y_current = 0;
+		frame_ready = true;
+	}
 
 	// *******************
 	// LYC

@@ -222,9 +222,7 @@ uint32_t Limeboy::AGB::MemBus::read32(uint32_t addr)
 	}
 	else if (addr >= 0x06000000 && addr <= 0x06FFFFFF)
 	{
-		addr &= 0x1FFFF;
-		if (addr >= 0x18000)
-			addr &= 0x7FFF;
+		addr &= addr > 0x06018000 ? 0x7FFF : 0x1FFFF;
 		return VRAM[addr] | (VRAM[addr+1] << 8) | (VRAM[addr+2] << 16) | (VRAM[addr+3] << 24);
 	}
 	else if (addr >= 0x07000000 && addr <= 0x07FFFFFF)
@@ -253,8 +251,8 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 		// DISPCNT
 		case 0x000:
 		{
-			AGB::ppu.BG[2].affine.enabled = (value & 3) >= 1;
-			AGB::ppu.BG[3].affine.enabled = (value & 3) == 2;
+			AGB::ppu.BG[2].has_affine = (value & 3) >= 1;
+			AGB::ppu.BG[3].has_affine = (value & 3) == 2;
 			AGB::ppu.BG[0].visible = value & 0x0100;
 			AGB::ppu.BG[1].visible = value & 0x0200;
 			AGB::ppu.BG[2].visible = value & 0x0400;
@@ -282,7 +280,7 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 			AGB::ppu.BG[i].wraparound = value >> 13 & 1;
 
 			uint8_t size = value >> 14 & 3;
-			if (AGB::ppu.BG[i].affine.enabled)
+			if (AGB::ppu.BG[i].has_affine)
 			{
 				switch (size)
 				{

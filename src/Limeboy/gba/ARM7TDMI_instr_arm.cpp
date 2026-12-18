@@ -24,8 +24,6 @@
 						(instr.word & 0xF0000000) == 0xD0000000 ? "LE" : \
 						(instr.word & 0xF0000000) == 0xE0000000 ? "" /* AL */ : "cc"
 
-using namespace Limeboy;
-
 #ifdef GBA_DEBUG
 #include <stdarg.h>
 static inline void CPU_LOG(const bool must_log, const uint32_t pc, const char* fmt, ...)
@@ -314,7 +312,7 @@ void Limeboy::AGB::ARM7TDMI::arm_ldr_str(struct Pipeline &instr)
 				offset = register_read(Rm, 0);
 				amount &= 31;
 				if (amount == 0) // Rotate right by extend (RRX)
-					offset = (offset >> 1) | ((CPSR & fC) ? 0x80000000 : 0);
+					offset = (offset >> 1) | (CPSR & fC ? 0x80000000 : 0);
 				else
 					offset = (offset >> amount) | (offset << (32 - amount));
 				break;
@@ -528,11 +526,11 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 				}
 				else
 				{
-					if (amount == 0) 
+					if (amount == 0)
 					{
 						// Rotate right by extend (RRX)
 						carry_out = operand2 & 1;
-						operand2 = (operand2 >> 1) | ((CPSR & fC) ? 0x80000000 : 0);
+						operand2 = (operand2 >> 1) | (CPSR & fC ? 0x80000000 : 0);
 
 						#ifdef GBA_DEBUG
 						sprintf(operand_log, "R%d RRX 1", Rm);
@@ -637,10 +635,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 				uint32_t operand1 = register_read(Rn, pc_increment);
 				uint32_t result = operand1 + operand2;
 				if (op == 0b0101)
-				{
-					bool carry = (CPSR & fC) == fC;
-					result += carry;
-				}
+					result += (bool)(CPSR & fC);
 
 				if (op == 0b1011)
 				{
@@ -664,7 +659,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 						else {
 							CPSR_FLAG(fN, result & 0x80000000)
 							CPSR_FLAG(fZ, result == 0)
-							CPSR_FLAG(fC, result < (op == 0b0101 ? operand2 + ((CPSR & fC) == fC) : operand2))
+							CPSR_FLAG(fC, result < (op == 0b0101 ? operand2 + (bool)(CPSR & fC) : operand2))
 							CPSR_FLAG(fV, (operand1 & 0x80000000) == (operand2 & 0x80000000) && (operand2 & 0x80000000) != (result & 0x80000000))
 						}
 					}
@@ -693,10 +688,7 @@ void Limeboy::AGB::ARM7TDMI::arm_data_proc(struct Pipeline &instr)
 				uint64_t result = operand1;
 				result -= operand2;
 				if (op == 0b0110 || op == 0b0111)
-				{
-					bool carry = (CPSR & fC) == 0;
-					result -= carry;
-				}
+					result -= !(CPSR & fC);
 
 				if (op == 0b1010)
 				{

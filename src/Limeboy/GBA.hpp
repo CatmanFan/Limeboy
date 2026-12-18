@@ -7,7 +7,6 @@
 #include <cassert>
 #include <stdarg.h>
 
-// #define AGB_USE_SCHEDULER
 // #define AGB_SKIP_BIOS
 // #define GBA_DEBUG
 
@@ -19,14 +18,6 @@ namespace Limeboy
 	{
 		struct ARM7TDMI
 		{
-			uint32_t R[16];
-			uint32_t R8_fiq, R9_fiq, R10_fiq, R11_fiq, R12_fiq, R13_fiq, R14_fiq, SPSR_fiq;
-			uint32_t R13_svc, R14_svc, SPSR_svc;
-			uint32_t R13_abt, R14_abt, SPSR_abt;
-			uint32_t R13_irq, R14_irq, SPSR_irq;
-			uint32_t R13_und, R14_und, SPSR_und;
-			uint32_t CPSR;
-
 			enum A7TDMI_Regs
 			{
 				R0 = 0,
@@ -126,7 +117,7 @@ namespace Limeboy
 
 			enum A7TDMI_Exceptions
 			{
-				ExceptionReset,
+				ExceptionReset = 0,
 				ExceptionUndefinedInstr,
 				ExceptionSWI,
 				ExceptionPrefetchAbort,
@@ -138,11 +129,11 @@ namespace Limeboy
 
 			struct Pipeline
 			{
-				union {
-					uint16_t halfword;
-					uint32_t word;
-				};
 				uint32_t addr;
+				union {
+					uint32_t word;
+					uint16_t halfword;
+				};
 				bool filled;
 				enum ARM7TDMI_Instr type;
 			};
@@ -184,21 +175,23 @@ namespace Limeboy
 			void thumb_ldrh_strh_ldrsh_ldrsb_reg(struct Pipeline &instr);
 			void thumb_ldrh_strh_imm(struct Pipeline &instr);
 
+			struct Pipeline pipelines[3];
 			size_t cycles = 0;
 			uint8_t pipeline_next_fetch;
 			bool pipeline_needs_flush;
-			struct Pipeline pipelines[3];
 
-			void fetch();
+			uint32_t R[16];
+			uint32_t R8_fiq, R9_fiq, R10_fiq, R11_fiq, R12_fiq, R13_fiq, R14_fiq, SPSR_fiq;
+			uint32_t R13_svc, R14_svc, SPSR_svc;
+			uint32_t R13_abt, R14_abt, SPSR_abt;
+			uint32_t R13_irq, R14_irq, SPSR_irq;
+			uint32_t R13_und, R14_und, SPSR_und;
+			uint32_t CPSR;
+
+			void (Limeboy::AGB::ARM7TDMI::*armLut[4096])(struct Pipeline &);
+			void (Limeboy::AGB::ARM7TDMI::*thumbLut[256])(struct Pipeline &);
+
 			void execute();
-			void flush_pipeline()
-			{
-				pipeline_needs_flush = false;
-				pipeline_next_fetch = 0;
-				pipelines[0] = { 0 };
-				pipelines[1] = { 0 };
-				pipelines[2] = { 0 };
-			}
 
 			ARM7TDMI()
 			{
@@ -209,6 +202,58 @@ namespace Limeboy
 				R13_abt = R14_abt = SPSR_abt = 0;
 				R13_irq = R14_irq = SPSR_irq = 0;
 				R13_und = R14_und = SPSR_und = 0;
+
+				// Build lookup table
+				for (int i = 0; i < 4096; i++)
+				{
+					if ((i & 0b111'11100'1111) == 0b000'00000'1001) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_mul_mla;
+					else if ((i & 0b111'11000'1111) == 0b000'01000'1001) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_mull_mlal;
+					else if ((i & 0b111'11011'1111) == 0b000'10000'1001) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_swp;
+					else if ((i & 0b111'00000'1111) == 0b000'00000'1011) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh; // LDRH/STRH
+					else if ((i & 0b111'00001'1101) == 0b000'00001'1101) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh; // LDRSB/LDRSH
+					else if ((i & 0b111'11011'1111) == 0b000'10000'0000) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_mrs;
+					else if ((i & 0b111'11011'1111) == 0b000'10010'0000) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_msr; // Register
+					else if ((i & 0b111'11011'0000) == 0b001'10010'0000) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_msr; // Immediate
+					else if ((i & 0b111'11111'1111) == 0b000'10010'0001) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_bx;
+					else if ((i & 0b111'00000'0001) == 0b000'00000'0000) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_data_proc; // Immediate Shift
+					else if ((i & 0b111'00000'1001) == 0b000'00000'0001) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_data_proc; // Register Shift
+					else if ((i & 0b111'11011'0000) == 0b001'10000'0000) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_data_proc; // Undef
+					else if ((i & 0b111'00000'0000) == 0b001'00000'0000) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_data_proc; // Immediate Value
+					else if ((i & 0b111'00000'0000) == 0b010'00000'0000) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_ldr_str; // Immediate
+					else if ((i & 0b111'00000'0001) == 0b011'00000'0000) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_ldr_str; // Register
+					else if ((i & 0b111'00000'0000) == 0b100'00000'0000) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_ldm_stm;
+					else if ((i & 0b111'00000'0000) == 0b101'00000'0000) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_b_bl;
+					else if ((i & 0b111'10000'0000) == 0b111'10000'0000) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_swi;
+				}
+
+				for (int i = 0; i < 256; i++)
+				{
+					if ((i & 0b11111000) == 0b00011000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_add_sub;
+					else if ((i & 0b11100000) == 0b00000000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_lsl_lsr_asr;
+					else if ((i & 0b11100000) == 0b00100000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_mov_cmp_add_sub;
+					else if ((i & 0b11111100) == 0b01000000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_data_proc;
+					else if (i == 0b01000111) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_bx;
+					else if ((i & 0b11111100) == 0b01000100) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_add_cmp_mov_hi;
+					else if ((i & 0b11111000) == 0b01001000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldr_relpc;
+					else if ((i & 0b11110110) == 0b01010010) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_ldrsh_ldrsb_reg; // LDRH/STRH
+					else if ((i & 0b11110110) == 0b01010110) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_ldrsh_ldrsb_reg; // LDRSH/LDRSB
+					else if ((i & 0b11110110) == 0b01010000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldr_str_reg; // LDR/STR Register
+					else if ((i & 0b11110110) == 0b01010100) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldr_str_reg; // LDRB/STRB Register
+					else if ((i & 0b11110000) == 0b01100000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldr_str_imm; // LDR/STR Immediate
+					else if ((i & 0b11110000) == 0b01110000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldr_str_imm; // LDRB/STRB Immediate
+					else if ((i & 0b11110000) == 0b10000000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_imm;
+					else if ((i & 0b11110000) == 0b10010000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldr_str_sp;
+					else if ((i & 0b11110000) == 0b10100000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_add_sp_or_pc;
+					else if (i == 0b10110000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_add_sub_sp;
+					else if ((i & 0b11110110) == 0b10110100) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_push_pop;
+					else if ((i & 0b11110000) == 0b11000000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldm_stm;
+					else if (i == 0b11011111) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_swi;
+					else if (i == 0b11011110) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_bcc; // Undef
+					else if ((i & 0b11110000) == 0b11010000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_bcc; // Cond
+					else if ((i & 0b11111000) == 0b11100000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_b;
+					else if ((i & 0b11111000) == 0b11110000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_bl_blx; // Prefixed
+					else if ((i & 0b11111000) == 0b11111000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_bl_blx; // Suffixed (BL)
+				}
 
 				reset();
 			}
@@ -236,7 +281,7 @@ namespace Limeboy
 				call_exception(ExceptionReset);
 			}
 
-			void call_exception(enum A7TDMI_Exceptions type)
+			inline void call_exception(enum A7TDMI_Exceptions type)
 			{
 				switch (type)
 				{
@@ -253,37 +298,31 @@ namespace Limeboy
 						CPSR &= ~fT;
 						CPSR &= ~SystemMode;
 						CPSR |= SupervisorMode;
-
-						R[15] = 0x0000'0000;
-						pipeline_needs_flush = true;
 						break;
 
 					case ExceptionSWI:
-						R14_svc = R[15] - (CPSR & fT ? 2 : 4);
+						R14_svc = R[15] - ((CPSR & fT) ? 2 : 4);
 						SPSR_svc = CPSR;
 
 						CPSR |= fI;
 						CPSR &= ~fT;
 						CPSR &= ~SystemMode;
 						CPSR |= SupervisorMode;
-
-						R[15] = 0x0000'0008;
-						pipeline_needs_flush = true;
 						break;
 
 					case ExceptionIRQ:
-						R14_irq = R[15] + (CPSR & fT ? 2 : 0);
+						R14_irq = R[15] + ((CPSR & fT) ? 2 : 0);
 						SPSR_irq = CPSR;
 
 						CPSR |= fI;
 						CPSR &= ~fT;
 						CPSR &= ~SystemMode;
 						CPSR |= IRQMode;
-
-						R[15] = 0x0000'0018;
-						pipeline_needs_flush = true;
 						break;
 				}
+
+				R[15] = (uint16_t)type << 2;
+				pipeline_needs_flush = true;
 			}
 
 			void step()
@@ -292,61 +331,59 @@ namespace Limeboy
 
 				// Execute the three stages of the pipeline
 				execute();
-				fetch();
-				// should decode here but is dummy
+
+				// 1. Fetch
+				{
+					pipelines[pipeline_next_fetch].filled = true;
+					pipelines[pipeline_next_fetch].addr = R[15];
+					if (CPSR & fT) // THUMB state
+						pipelines[pipeline_next_fetch].halfword = AGB::bus.read16(pipelines[pipeline_next_fetch].addr);
+					else // ARM state
+						pipelines[pipeline_next_fetch].word = AGB::bus.read32(pipelines[pipeline_next_fetch].addr);
+				}
+
+				// 2. Decode (dummy)
 
 				// Service IRQ
-				if (!pipeline_needs_flush && pipelines[0].filled && pipelines[1].filled)
+				if ((AGB::bus.IO[0x208] & 1) && (CPSR & fI) == 0)
 				{
 					uint16_t IE = (AGB::bus.IO[0x201] << 8) | AGB::bus.IO[0x200];
 					uint16_t IF = (AGB::bus.IO[0x203] << 8) | AGB::bus.IO[0x202];
-					if ((AGB::bus.IO[0x208] & 1) && (CPSR & fI) == 0 && (IF & IE) != 0)
-						cpu.call_exception(ExceptionIRQ);
+
+					if ((IF & IE) & !pipeline_needs_flush && pipelines[0].filled && pipelines[1].filled)
+					{
+						R14_irq = R[15] + ((CPSR & fT) ? 2 : 0);
+						SPSR_irq = CPSR;
+
+						CPSR |= fI;
+						CPSR &= ~fT;
+						CPSR &= ~SystemMode;
+						CPSR |= IRQMode;
+						R[15] = 0x0018;
+
+						pipeline_next_fetch = 0;
+						pipelines[0] = { 0 };
+						pipelines[1] = { 0 };
+						pipelines[2] = { 0 };
+						pipeline_needs_flush = false;
+						return;
+					}
 				}
 
 				if (pipeline_needs_flush)
-					flush_pipeline();
+				{
+					pipeline_next_fetch = 0;
+					pipelines[0] = { 0 };
+					pipelines[1] = { 0 };
+					pipelines[2] = { 0 };
+					pipeline_needs_flush = false;
+				}
 				else
 				{
 					pipeline_next_fetch = pipeline_next_fetch == 2 ? 0 : pipeline_next_fetch+1;
 					R[15] += (CPSR & fT) ? 2 : 4;
 				}
 			}
-
-			#ifdef AGB_USE_SCHEDULER
-			int run(int cycles)
-			{
-				int cycle_count = cycles;
-				do {
-					// Execute the three stages of the pipeline
-					execute();
-					fetch();
-					// should decode here but is dummy
-
-					// Service IRQ
-					if (!pipeline_needs_flush && pipelines[0].filled && pipelines[1].filled)
-					{
-						uint16_t IE = (AGB::bus.IO[0x201] << 8) | AGB::bus.IO[0x200];
-						uint16_t IF = (AGB::bus.IO[0x203] << 8) | AGB::bus.IO[0x202];
-						if ((AGB::bus.IO[0x208] & 1) && (CPSR & fI) == 0 && (IF & IE) != 0)
-							cpu.call_exception(ExceptionIRQ);
-					}
-
-					if (pipeline_needs_flush)
-						flush_pipeline();
-					else
-					{
-						pipeline_next_fetch = pipeline_next_fetch == 2 ? 0 : pipeline_next_fetch+1;
-						R[15] += (CPSR & fT) ? 2 : 4;
-					}
-
-					cycle_count -= this->cycles;
-					this->cycles = 0;
-				} while (cycle_count > 0);
-
-				return cycles - cycle_count;
-			}
-			#endif
 		};
 
 		struct PPU
@@ -354,42 +391,10 @@ namespace Limeboy
 			uint32_t lcd[240*160];
 			uint16_t x_current;
 			uint16_t y_current;
-
-			static inline struct BG
-			{
-				bool visible;
-				struct
-				{
-					bool enabled;
-					int16_t PA;
-					int16_t PB;
-					int16_t PC;
-					int16_t PD;
-					int32_t X;
-					int32_t Y;
-				} affine;
-				uint8_t priority;
-				bool mosaic;
-
-				uint8_t map_block;
-				int map_w;
-				int map_h;
-
-				uint8_t tile_block;
-				bool is_8bpp;
-
-				bool wraparound;
-
-				uint16_t offset_x;
-				uint16_t offset_y;
-
-				void draw_scanline(int scanline);
-				uint16_t buffer[240*160];
-			} BG[4];
+			bool frame_ready;
 
 			static inline struct OBJ
 			{
-				bool visible;
 				struct ObjAttr
 				{
 					enum ObjType
@@ -406,25 +411,26 @@ namespace Limeboy
 						OBJWindow = 2,
 					};
 
-					uint8_t type;
-					uint8_t visibility;
-
 					int x;
 					int y;
 					int w;
 					int h;
 
-					uint8_t priority;
-					bool mosaic;
-
-					bool h_flip;
-					bool v_flip;
 					uint16_t tileNum;
 					uint8_t matrixNum;
+					uint8_t palBank;
 
+					uint8_t type;
+					uint8_t visibility;
+					uint8_t priority;
+
+					bool mosaic;
+					bool h_flip;
+					bool v_flip;
 					bool is_8bpp;
-					int palBank;
 				} attr[128];
+
+				bool visible;
 
 				void draw_scanline(int scanline);
 
@@ -433,10 +439,40 @@ namespace Limeboy
 				int displayed[240];
 			} OBJ;
 
+			static inline struct BG
+			{
+				uint16_t buffer[240*160];
+
+				struct
+				{
+					int32_t X;
+					int32_t Y;
+					int16_t PA;
+					int16_t PB;
+					int16_t PC;
+					int16_t PD;
+				} affine;
+
+				uint16_t offset_x;
+				uint16_t offset_y;
+
+				int map_w;
+				int map_h;
+				uint8_t map_block;
+				uint8_t tile_block;
+				uint8_t priority;
+
+				bool visible;
+				bool is_8bpp:2;
+				bool has_affine:2;
+				bool wraparound:2;
+				bool mosaic:2;
+
+				void draw_scanline(int scanline);
+			} BG[4];
+
 			static inline struct Window
 			{
-				bool used;
-
 				int x1;
 				int x2;
 				int y1;
@@ -445,6 +481,7 @@ namespace Limeboy
 				bool show_bg[4];
 				bool show_obj;
 				bool color_special_effect;
+				bool used;
 			} WIN[2];
 
 			static inline struct
@@ -452,15 +489,15 @@ namespace Limeboy
 				bool show_bg[4];
 				bool show_obj;
 				bool color_special_effect;
-			} WINOUT;
+				bool used;
+			} WINOBJ;
 
 			static inline struct
 			{
-				bool used;
 				bool show_bg[4];
 				bool show_obj;
 				bool color_special_effect;
-			} WINOBJ;
+			} WINOUT;
 
 			PPU() { reset(); }
 
@@ -535,6 +572,7 @@ namespace Limeboy
 
 			static inline uint8_t FlashROM[0x2000000];
 			static inline uint8_t SRAM[0x10000];
+
 			static inline struct
 			{
 				uint32_t source_addr;
@@ -543,14 +581,14 @@ namespace Limeboy
 				uint8_t dest_adj;
 
 				bool enabled;
-				bool repeat;
-				bool use_irq;
+				bool repeat:2;
+				bool use_irq:2;
 				uint8_t timing_mode;
 
 				uint16_t chunk_size;
-				bool chunk_32bit;
+				bool chunk_32bit:2;
 
-				bool game_pak;
+				bool game_pak:2;
 			} DMA[4];
 
 			MemBus()
@@ -665,6 +703,13 @@ namespace Limeboy
 			}
 		};
 
+		/** Main **/
+		static inline struct ARM7TDMI cpu;
+		static inline struct PPU ppu;
+		static inline struct APU apu;
+		static inline struct MemBus bus;
+		static inline struct Timers timers;
+
 		struct
 		{
 			bool a = false;
@@ -679,15 +724,8 @@ namespace Limeboy
 			bool right = false;
 		} pad;
 
-		/** Main **/
 		static inline bool must_log = false;
 		static inline bool draw_frame = true;
-
-		static inline struct ARM7TDMI cpu;
-		static inline struct PPU ppu;
-		static inline struct APU apu;
-		static inline struct MemBus bus;
-		static inline struct Timers timers;
 
 		uint32_t *get_video() { return ppu.lcd; }
 
@@ -769,32 +807,11 @@ namespace Limeboy
 					bus.IO[0x201] |= 0x10;
 			}
 
-			#ifdef AGB_USE_SCHEDULER
-			int cycles_to_hBlankStart = 1006;
-			int cycles_to_hBlankEnd = 1232;
-			int cycles_to_refresh = 280896;
-			do
-			{
-				int cycles = cpu.run(std::min(cycles_to_hBlankStart, cycles_to_hBlankEnd));
-				cycles_to_hBlankStart -= cycles;
-				cycles_to_hBlankEnd -= cycles;
-				cycles_to_refresh -= cycles;
-				if (cycles_to_hBlankStart <= 0)
-				{
-					ppu.hBlank_start();
-					cycles_to_hBlankStart += 1232;
-				}
-				if (cycles_to_hBlankEnd <= 0)
-				{
-					ppu.hBlank_end();
-					cycles_to_hBlankEnd += 1232;
-				}
-				timers.add(cycles);
-			} while (cycles_to_refresh > 0);
-			#else
-			for (int i = 0; i < 280896; i++)
+			ppu.frame_ready = false;
+
+			do {
 				step();
-			#endif
+			} while (!ppu.frame_ready);
 		}
 
 		void load_file(uint32_t addr, const char* path)
