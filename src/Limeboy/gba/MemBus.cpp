@@ -492,18 +492,18 @@ void Limeboy::AGB::MemBus::update_oam(uint32_t addr)
 	// const uint16_t attr3 = AGB::bus.OAM[addr+6] | (AGB::bus.OAM[addr+7] << 8);
 
 	AGB::ppu.OBJ.attr[i].y = attr0 & 0xFF;
-	AGB::ppu.OBJ.attr[i].type = (attr0 >> 8) & 3;
-	AGB::ppu.OBJ.attr[i].visibility = (attr0 >> 10) & 3;
-	AGB::ppu.OBJ.attr[i].mosaic = (attr0 >> 12) & 1;
-	AGB::ppu.OBJ.attr[i].is_8bpp = (attr0 >> 13) & 1;
+	AGB::ppu.OBJ.attr[i].type = attr0 >> 8 & 3;
+	AGB::ppu.OBJ.attr[i].visibility = attr0 >> 10 & 3;
+	AGB::ppu.OBJ.attr[i].mosaic = attr0 >> 12 & 1;
+	AGB::ppu.OBJ.attr[i].is_8bpp = attr0 >> 13 & 1;
 
 	AGB::ppu.OBJ.attr[i].x = attr1 & 0x1FF;
 	// Flip V/H is ignored with affine bit
 	if (attr0 & 0x0100) {
-		AGB::ppu.OBJ.attr[i].matrixNum = (attr1 >> 9) & 0x1F;
+		AGB::ppu.OBJ.attr[i].matrixNum = attr1 >> 9 & 0x1F;
 	} else {
-		AGB::ppu.OBJ.attr[i].h_flip = (attr1 >> 12) & 1;
-		AGB::ppu.OBJ.attr[i].v_flip = (attr1 >> 13) & 1;
+		AGB::ppu.OBJ.attr[i].h_flip = attr1 >> 12 & 1;
+		AGB::ppu.OBJ.attr[i].v_flip = attr1 >> 13 & 1;
 	}
 
 	uint8_t shape = (attr0 >> 14) & 3;
@@ -545,7 +545,7 @@ void Limeboy::AGB::MemBus::update_oam(uint32_t addr)
 	}
 
 	AGB::ppu.OBJ.attr[i].tileNum = attr2 & 0x3FF;
-	AGB::ppu.OBJ.attr[i].priority = (attr2 >> 10) & 3;
+	AGB::ppu.OBJ.attr[i].priority = attr2 >> 10 & 3;
 	AGB::ppu.OBJ.attr[i].palBank = attr2 >> 12;
 }
 

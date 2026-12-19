@@ -5,18 +5,16 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Compilation config
 # -------------------------------------------
-
-# GPROF compatibility
-# set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -no-pie -g -pg")
-
 add_executable(${PROJECT_NAME})
+# set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -no-pie -g -pg") # GPROF compatibility
+
 if (WIN32)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE LIMEBOY_SDL2__)
-	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -march=native -flto=auto -fpie -Wall -Wimplicit-fallthrough)
+	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -Wall -Wimplicit-fallthrough)
 endif()
 if (APPLE)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE LIMEBOY_SDL2__)
-	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -march=native -flto=auto -fpie -Wall -Wimplicit-fallthrough)
+	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -Wall -Wimplicit-fallthrough)
 endif()
 if (NINTENDO_3DS)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE LIMEBOY_3DS__)

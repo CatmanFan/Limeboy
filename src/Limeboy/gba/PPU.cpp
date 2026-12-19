@@ -1,5 +1,4 @@
 #include "Limeboy/GBA.hpp"
-using namespace Limeboy;
 
 #define IO_DISPCNT_L AGB::bus.IO[0x000]
 #define IO_DISPCNT_H AGB::bus.IO[0x001]

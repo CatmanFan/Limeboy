@@ -127,55 +127,47 @@ namespace Limeboy
 				ExceptionFIQ
 			};
 
-			struct Pipeline
-			{
-				uint32_t addr;
-				union {
-					uint32_t word;
-					uint16_t halfword;
-				};
-				bool filled;
-				enum ARM7TDMI_Instr type;
-			};
-
 			uint32_t register_read(int index, int pc_offset = 0);
 			void register_set(int index, uint32_t value);
 
-			void arm_bx(struct Pipeline &instr);
-			void arm_b_bl(struct Pipeline &instr);
-			void arm_mul_mla(struct Pipeline &instr);
-			void arm_mull_mlal(struct Pipeline &instr);
-			void arm_swp(struct Pipeline &instr);
-			void arm_ldr_str(struct Pipeline &instr);
-			void arm_data_proc(struct Pipeline &instr);
-			void arm_mrs(struct Pipeline &instr);
-			void arm_msr(struct Pipeline &instr);
-			void arm_swi(struct Pipeline &instr);
-			void arm_ldrh_strh_ldrsb_ldrsh(struct Pipeline &instr);
-			void arm_ldm_stm(struct Pipeline &instr);
+			void arm_bx(uint32_t opcode);
+			void arm_b_bl(uint32_t opcode);
+			void arm_mul_mla(uint32_t opcode);
+			void arm_mull_mlal(uint32_t opcode);
+			void arm_swp(uint32_t opcode);
+			void arm_ldr_str(uint32_t opcode);
+			void arm_data_proc(uint32_t opcode);
+			void arm_mrs(uint32_t opcode);
+			void arm_msr(uint32_t opcode);
+			void arm_swi(uint32_t opcode);
+			void arm_ldrh_strh_ldrsb_ldrsh(uint32_t opcode);
+			void arm_ldm_stm(uint32_t opcode);
 
-			void thumb_bx(struct Pipeline &instr);
-			void thumb_bcc(struct Pipeline &instr);
-			void thumb_b(struct Pipeline &instr);
-			void thumb_bl_blx(struct Pipeline &instr);
-			void thumb_swi(struct Pipeline &instr);
-			void thumb_ldr_relpc(struct Pipeline &instr);
-			void thumb_lsl_lsr_asr(struct Pipeline &instr);
-			void thumb_mov_cmp_add_sub(struct Pipeline &instr);
-			void thumb_ldr_str_reg(struct Pipeline &instr);
-			void thumb_ldr_str_imm(struct Pipeline &instr);
-			void thumb_add_sub(struct Pipeline &instr);
-			void thumb_push_pop(struct Pipeline &instr);
-			void thumb_add_sub_sp(struct Pipeline &instr);
-			void thumb_data_proc(struct Pipeline &instr);
-			void thumb_ldm_stm(struct Pipeline &instr);
-			void thumb_add_cmp_mov_hi(struct Pipeline &instr);
-			void thumb_ldr_str_sp(struct Pipeline &instr);
-			void thumb_add_sp_or_pc(struct Pipeline &instr);
-			void thumb_ldrh_strh_ldrsh_ldrsb_reg(struct Pipeline &instr);
-			void thumb_ldrh_strh_imm(struct Pipeline &instr);
+			void thumb_bx(uint32_t opcode);
+			void thumb_bcc(uint32_t opcode);
+			void thumb_b(uint32_t opcode);
+			void thumb_bl_blx(uint32_t opcode);
+			void thumb_swi(uint32_t opcode);
+			void thumb_ldr_relpc(uint32_t opcode);
+			void thumb_lsl_lsr_asr(uint32_t opcode);
+			void thumb_mov_cmp_add_sub(uint32_t opcode);
+			void thumb_ldr_str_reg(uint32_t opcode);
+			void thumb_ldr_str_imm(uint32_t opcode);
+			void thumb_add_sub(uint32_t opcode);
+			void thumb_push_pop(uint32_t opcode);
+			void thumb_add_sub_sp(uint32_t opcode);
+			void thumb_data_proc(uint32_t opcode);
+			void thumb_ldm_stm(uint32_t opcode);
+			void thumb_add_cmp_mov_hi(uint32_t opcode);
+			void thumb_ldr_str_sp(uint32_t opcode);
+			void thumb_add_sp_or_pc(uint32_t opcode);
+			void thumb_ldrh_strh_ldrsh_ldrsb_reg(uint32_t opcode);
+			void thumb_ldrh_strh_imm(uint32_t opcode);
 
-			struct Pipeline pipelines[3];
+			// Holds the pipelines
+			uint32_t instr_data[3];
+			void (Limeboy::AGB::ARM7TDMI::*instr[3])(uint32_t);
+
 			size_t cycles = 0;
 			uint8_t pipeline_next_fetch;
 			bool pipeline_needs_flush;
@@ -188,10 +180,8 @@ namespace Limeboy
 			uint32_t R13_und, R14_und, SPSR_und;
 			uint32_t CPSR;
 
-			void (Limeboy::AGB::ARM7TDMI::*armLut[4096])(struct Pipeline &);
-			void (Limeboy::AGB::ARM7TDMI::*thumbLut[256])(struct Pipeline &);
-
-			void execute();
+			void (Limeboy::AGB::ARM7TDMI::*armLut[4096])(uint32_t);
+			void (Limeboy::AGB::ARM7TDMI::*thumbLut[256])(uint32_t);
 
 			ARM7TDMI()
 			{
@@ -330,19 +320,46 @@ namespace Limeboy
 				if (cycles && cycles--) return;
 
 				// Execute the three stages of the pipeline
-				execute();
-
-				// 1. Fetch
 				{
-					pipelines[pipeline_next_fetch].filled = true;
-					pipelines[pipeline_next_fetch].addr = R[15];
-					if (CPSR & fT) // THUMB state
-						pipelines[pipeline_next_fetch].halfword = AGB::bus.read16(pipelines[pipeline_next_fetch].addr);
-					else // ARM state
-						pipelines[pipeline_next_fetch].word = AGB::bus.read32(pipelines[pipeline_next_fetch].addr);
-				}
+					const int index = pipeline_next_fetch == 2 ? 0 : pipeline_next_fetch+1;
+					instr[index] = (CPSR & fT) ? thumbLut[instr_data[index] >> 8 & 0xFF]
+											   : armLut[(instr_data[index] >> 4 & 0b1111) | (instr_data[index] >> 16 & 0b111111110000)];
 
-				// 2. Decode (dummy)
+					if (instr[index] != NULL)
+					{
+						if (CPSR & fT)
+							(this->*instr[index])(instr_data[index]);
+						else
+						{
+							bool ARM_COND = false;
+							switch (instr_data[index] >> 28)
+							{
+								case 0b0000: ARM_COND = CPSR & fZ; break;
+								case 0b0001: ARM_COND = !(CPSR & fZ); break;
+								case 0b0010: ARM_COND = CPSR & fC; break;
+								case 0b0011: ARM_COND = !(CPSR & fC); break;
+								case 0b0100: ARM_COND = CPSR & fN; break;
+								case 0b0101: ARM_COND = !(CPSR & fN); break;
+								case 0b0110: ARM_COND = CPSR & fV; break;
+								case 0b0111: ARM_COND = !(CPSR & fV); break;
+								case 0b1000: ARM_COND = (CPSR & fC) && !(CPSR & fZ); break;
+								case 0b1001: ARM_COND = !(CPSR & fC) || (CPSR & fZ); break;
+								case 0b1010: ARM_COND = (((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
+								case 0b1011: ARM_COND = !(((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
+								case 0b1100: ARM_COND = !(CPSR & fZ) && (((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
+								case 0b1101: ARM_COND = (CPSR & fZ)  || !(((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
+								case 0b1110: ARM_COND = true; break;
+							}
+
+							if (ARM_COND)
+								(this->*instr[index])(instr_data[index]);
+							else
+								cycles++;
+						}
+					}
+					else
+						cycles++;
+				}
 
 				// Service IRQ
 				if ((AGB::bus.IO[0x208] & 1) && (CPSR & fI) == 0)
@@ -350,7 +367,7 @@ namespace Limeboy
 					uint16_t IE = (AGB::bus.IO[0x201] << 8) | AGB::bus.IO[0x200];
 					uint16_t IF = (AGB::bus.IO[0x203] << 8) | AGB::bus.IO[0x202];
 
-					if ((IF & IE) & !pipeline_needs_flush && pipelines[0].filled && pipelines[1].filled)
+					if ((IF & IE) & !pipeline_needs_flush && instr[0] && instr[1])
 					{
 						R14_irq = R[15] + ((CPSR & fT) ? 2 : 0);
 						SPSR_irq = CPSR;
@@ -361,25 +378,21 @@ namespace Limeboy
 						CPSR |= IRQMode;
 						R[15] = 0x0018;
 
-						pipeline_next_fetch = 0;
-						pipelines[0] = { 0 };
-						pipelines[1] = { 0 };
-						pipelines[2] = { 0 };
-						pipeline_needs_flush = false;
-						return;
+						pipeline_needs_flush = true;
 					}
 				}
 
 				if (pipeline_needs_flush)
 				{
-					pipeline_next_fetch = 0;
-					pipelines[0] = { 0 };
-					pipelines[1] = { 0 };
-					pipelines[2] = { 0 };
+					// Flush pipeline
 					pipeline_needs_flush = false;
+					pipeline_next_fetch = 0;
+					instr[0] = instr[1] = instr[2] = NULL;
+					instr_data[0] = instr_data[1] = instr_data[2] = 0;
 				}
 				else
 				{
+					instr_data[pipeline_next_fetch] = (CPSR & fT) ? AGB::bus.read16(R[15]) : AGB::bus.read32(R[15]);
 					pipeline_next_fetch = pipeline_next_fetch == 2 ? 0 : pipeline_next_fetch+1;
 					R[15] += (CPSR & fT) ? 2 : 4;
 				}
@@ -733,7 +746,7 @@ namespace Limeboy
 
 		void reset()
 		{
-			cpu = ARM7TDMI(); // calls cpu.reset() and flushes pipeline
+			cpu.reset();
 
 			// Clean volatile memory
 			memset(bus.EWRAM, 0, sizeof(bus.EWRAM));
