@@ -447,14 +447,14 @@ namespace Limeboy
 
 				void draw_scanline(int scanline);
 
-				uint16_t buffer[240*160];
+				uint16_t buffer[240];
 				bool win[240];
 				int displayed[240];
 			} OBJ;
 
 			static inline struct BG
 			{
-				uint16_t buffer[240*160];
+				uint16_t buffer[240];
 
 				struct
 				{
@@ -530,7 +530,7 @@ namespace Limeboy
 			void reset()
 			{
 				std::fill(lcd, lcd+(240*160), 0x000000FF);
-				std::fill(OBJ.buffer,OBJ.buffer+(240*160),0x8000);
+				std::fill(OBJ.buffer,OBJ.buffer+240,0x8000);
 
 				x_current = 0;
 				y_current = 0;
