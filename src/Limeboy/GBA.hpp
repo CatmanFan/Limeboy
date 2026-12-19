@@ -127,9 +127,6 @@ namespace Limeboy
 				ExceptionFIQ
 			};
 
-			uint32_t register_read(int index, int pc_offset = 0);
-			void register_set(int index, uint32_t value);
-
 			void arm_bx(uint32_t opcode);
 			void arm_b_bl(uint32_t opcode);
 			void arm_mul_mla(uint32_t opcode);
@@ -165,20 +162,115 @@ namespace Limeboy
 			void thumb_ldrh_strh_imm(uint32_t opcode);
 
 			// Holds the pipelines
-			uint32_t instr_data[3];
-			void (Limeboy::AGB::ARM7TDMI::*instr[3])(uint32_t);
+			uint32_t instr_data[2];
+			void (Limeboy::AGB::ARM7TDMI::*instr[2])(uint32_t);
 
 			size_t cycles = 0;
-			uint8_t pipeline_next_fetch;
 			bool pipeline_needs_flush;
 
-			uint32_t R[16];
+			uint32_t R[16], CPSR;
+
+			// Banked registers
 			uint32_t R8_fiq, R9_fiq, R10_fiq, R11_fiq, R12_fiq, R13_fiq, R14_fiq, SPSR_fiq;
 			uint32_t R13_svc, R14_svc, SPSR_svc;
 			uint32_t R13_abt, R14_abt, SPSR_abt;
 			uint32_t R13_irq, R14_irq, SPSR_irq;
 			uint32_t R13_und, R14_und, SPSR_und;
-			uint32_t CPSR;
+
+			uint32_t *ptr_R[16] =
+			{
+				&R[0],
+				&R[1],
+				&R[2],
+				&R[3],
+				&R[4],
+				&R[5],
+				&R[6],
+				&R[7],
+				&R[8],
+				&R[9],
+				&R[10],
+				&R[11],
+				&R[12],
+				&R[13],
+				&R[14],
+				&R[15]
+			}, *ptr_SPSR = NULL;
+
+			inline void update_CPSR(uint32_t value)
+			{
+				CPSR = value;
+				switch (value & SystemMode)
+				{
+					default:
+					case UserMode:
+					case SystemMode:
+						ptr_R[8] = &R[8];
+						ptr_R[9] = &R[9];
+						ptr_R[10] = &R[10];
+						ptr_R[11] = &R[11];
+						ptr_R[12] = &R[12];
+						ptr_R[13] = &R[13];
+						ptr_R[14] = &R[14];
+						ptr_SPSR = NULL;
+						break;
+
+					case FIQMode:
+						ptr_R[8] = &R8_fiq;
+						ptr_R[9] = &R9_fiq;
+						ptr_R[10] = &R10_fiq;
+						ptr_R[11] = &R11_fiq;
+						ptr_R[12] = &R12_fiq;
+						ptr_R[13] = &R13_fiq;
+						ptr_R[14] = &R14_fiq;
+						ptr_SPSR = &SPSR_fiq;
+						break;
+
+					case SupervisorMode:
+						ptr_R[8] = &R[8];
+						ptr_R[9] = &R[9];
+						ptr_R[10] = &R[10];
+						ptr_R[11] = &R[11];
+						ptr_R[12] = &R[12];
+						ptr_R[13] = &R13_svc;
+						ptr_R[14] = &R14_svc;
+						ptr_SPSR = &SPSR_svc;
+						break;
+
+					case AbortMode:
+						ptr_R[8] = &R[8];
+						ptr_R[9] = &R[9];
+						ptr_R[10] = &R[10];
+						ptr_R[11] = &R[11];
+						ptr_R[12] = &R[12];
+						ptr_R[13] = &R13_abt;
+						ptr_R[14] = &R14_abt;
+						ptr_SPSR = &SPSR_abt;
+						break;
+
+					case IRQMode:
+						ptr_R[8] = &R[8];
+						ptr_R[9] = &R[9];
+						ptr_R[10] = &R[10];
+						ptr_R[11] = &R[11];
+						ptr_R[12] = &R[12];
+						ptr_R[13] = &R13_irq;
+						ptr_R[14] = &R14_irq;
+						ptr_SPSR = &SPSR_irq;
+						break;
+
+					case UndefinedMode:
+						ptr_R[8] = &R[8];
+						ptr_R[9] = &R[9];
+						ptr_R[10] = &R[10];
+						ptr_R[11] = &R[11];
+						ptr_R[12] = &R[12];
+						ptr_R[13] = &R13_und;
+						ptr_R[14] = &R14_und;
+						ptr_SPSR = &SPSR_und;
+						break;
+				}
+			}
 
 			void (Limeboy::AGB::ARM7TDMI::*armLut[4096])(uint32_t);
 			void (Limeboy::AGB::ARM7TDMI::*thumbLut[256])(uint32_t);
@@ -288,6 +380,15 @@ namespace Limeboy
 						CPSR &= ~fT;
 						CPSR &= ~SystemMode;
 						CPSR |= SupervisorMode;
+
+						ptr_R[8] = &R[8];
+						ptr_R[9] = &R[9];
+						ptr_R[10] = &R[10];
+						ptr_R[11] = &R[11];
+						ptr_R[12] = &R[12];
+						ptr_R[13] = &R13_svc;
+						ptr_R[14] = &R14_svc;
+						ptr_SPSR = &SPSR_svc;
 						break;
 
 					case ExceptionSWI:
@@ -298,6 +399,15 @@ namespace Limeboy
 						CPSR &= ~fT;
 						CPSR &= ~SystemMode;
 						CPSR |= SupervisorMode;
+
+						ptr_R[8] = &R[8];
+						ptr_R[9] = &R[9];
+						ptr_R[10] = &R[10];
+						ptr_R[11] = &R[11];
+						ptr_R[12] = &R[12];
+						ptr_R[13] = &R13_svc;
+						ptr_R[14] = &R14_svc;
+						ptr_SPSR = &SPSR_svc;
 						break;
 
 					case ExceptionIRQ:
@@ -308,6 +418,15 @@ namespace Limeboy
 						CPSR &= ~fT;
 						CPSR &= ~SystemMode;
 						CPSR |= IRQMode;
+
+						ptr_R[8] = &R[8];
+						ptr_R[9] = &R[9];
+						ptr_R[10] = &R[10];
+						ptr_R[11] = &R[11];
+						ptr_R[12] = &R[12];
+						ptr_R[13] = &R13_irq;
+						ptr_R[14] = &R14_irq;
+						ptr_SPSR = &SPSR_irq;
 						break;
 				}
 
@@ -321,18 +440,17 @@ namespace Limeboy
 
 				// Execute the three stages of the pipeline
 				{
-					const int index = pipeline_next_fetch == 2 ? 0 : pipeline_next_fetch+1;
-					instr[index] = (CPSR & fT) ? thumbLut[instr_data[index] >> 8 & 0xFF]
-											   : armLut[(instr_data[index] >> 4 & 0b1111) | (instr_data[index] >> 16 & 0b111111110000)];
+					instr[0] = (CPSR & fT) ? thumbLut[instr_data[1] >> 8 & 0xFF]
+										   : armLut[(instr_data[1] >> 4 & 0b1111) | (instr_data[1] >> 16 & 0b111111110000)];
 
-					if (instr[index] != NULL)
+					if (instr[0] != NULL)
 					{
 						if (CPSR & fT)
-							(this->*instr[index])(instr_data[index]);
+							(this->*instr[0])(instr_data[1]);
 						else
 						{
 							bool ARM_COND = false;
-							switch (instr_data[index] >> 28)
+							switch (instr_data[1] >> 28)
 							{
 								case 0b0000: ARM_COND = CPSR & fZ; break;
 								case 0b0001: ARM_COND = !(CPSR & fZ); break;
@@ -352,7 +470,7 @@ namespace Limeboy
 							}
 
 							if (ARM_COND)
-								(this->*instr[index])(instr_data[index]);
+								(this->*instr[0])(instr_data[1]);
 							else
 								cycles++;
 						}
@@ -378,6 +496,15 @@ namespace Limeboy
 						CPSR |= IRQMode;
 						R[15] = 0x0018;
 
+						ptr_R[8] = &R[8];
+						ptr_R[9] = &R[9];
+						ptr_R[10] = &R[10];
+						ptr_R[11] = &R[11];
+						ptr_R[12] = &R[12];
+						ptr_R[13] = &R13_irq;
+						ptr_R[14] = &R14_irq;
+						ptr_SPSR = &SPSR_irq;
+
 						pipeline_needs_flush = true;
 					}
 				}
@@ -386,15 +513,17 @@ namespace Limeboy
 				{
 					// Flush pipeline
 					pipeline_needs_flush = false;
-					pipeline_next_fetch = 0;
-					instr[0] = instr[1] = instr[2] = NULL;
-					instr_data[0] = instr_data[1] = instr_data[2] = 0;
+					instr[0] = instr[1] = NULL;
+					instr_data[0] = instr_data[1] = 0;
 				}
 				else
 				{
-					instr_data[pipeline_next_fetch] = (CPSR & fT) ? AGB::bus.read16(R[15]) : AGB::bus.read32(R[15]);
-					pipeline_next_fetch = pipeline_next_fetch == 2 ? 0 : pipeline_next_fetch+1;
+					instr_data[1] = instr_data[0];
+					instr_data[0] = (CPSR & fT) ? AGB::bus.read16(R[15]) : AGB::bus.read32(R[15]);
 					R[15] += (CPSR & fT) ? 2 : 4;
+
+					instr[1] = instr[0];
+					instr[0] = NULL;
 				}
 			}
 		};
@@ -403,8 +532,6 @@ namespace Limeboy
 		{
 			uint32_t lcd[240*160];
 			uint16_t x_current;
-			uint16_t y_current;
-			bool frame_ready;
 
 			static inline struct OBJ
 			{
@@ -518,10 +645,9 @@ namespace Limeboy
 			void hBlank_start();
 			void hBlank_end();
 
-			void step()
+			inline void step()
 			{
-				x_current++;
-				if (x_current == 1006)
+				if (x_current++ == 1006)
 					hBlank_start();
 				else if (x_current >= 1232)
 					hBlank_end();
@@ -533,7 +659,6 @@ namespace Limeboy
 				std::fill(OBJ.buffer,OBJ.buffer+240,0x8000);
 
 				x_current = 0;
-				y_current = 0;
 
 				BG[0] = {0};
 				BG[1] = {0};
@@ -820,11 +945,8 @@ namespace Limeboy
 					bus.IO[0x201] |= 0x10;
 			}
 
-			ppu.frame_ready = false;
-
-			do {
+			for (int i = 0; i < 280896; i++)
 				step();
-			} while (!ppu.frame_ready);
 		}
 
 		void load_file(uint32_t addr, const char* path)

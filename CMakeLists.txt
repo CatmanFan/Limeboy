@@ -10,16 +10,16 @@ add_executable(${PROJECT_NAME})
 
 if (WIN32)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE LIMEBOY_SDL2__)
-	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -Wall -Wimplicit-fallthrough)
+	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -flto=auto -Wall -Wimplicit-fallthrough)
 endif()
 if (APPLE)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE LIMEBOY_SDL2__)
-	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -Wall -Wimplicit-fallthrough)
+	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -flto=auto -Wall -Wimplicit-fallthrough)
 endif()
 if (NINTENDO_3DS)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE LIMEBOY_3DS__)
 	dkp_target_generate_symbol_list(${PROJECT_NAME})
-	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -Wall -Wimplicit-fallthrough)
+	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -flto=auto -Wall -Wimplicit-fallthrough)
 endif()
 
 # -------------------------------------------
@@ -33,7 +33,6 @@ target_sources(${PROJECT_NAME} PRIVATE
 	src/Limeboy/gb/MMU.cpp
 	src/Limeboy/gb/PPU.cpp
 	src/Limeboy/gb/APU.cpp
-	src/Limeboy/gba/ARM7TDMI.cpp
 	src/Limeboy/gba/ARM7TDMI_instr_arm.cpp
 	src/Limeboy/gba/ARM7TDMI_instr_thumb.cpp
 	src/Limeboy/gba/PPU.cpp

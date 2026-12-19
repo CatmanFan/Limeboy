@@ -6,7 +6,14 @@
 #define C_CYCLE(V) (V) /* Co-processor interaction (on GBA this returns an error) */
 // Normally these should run the rest of the hardware for however many cycles each operation took, then continue with the CPU instruction(?)
 
-#define CPSR_FLAG(FLAG, BOOL) { if (BOOL) CPSR |= (FLAG); else CPSR &= ~(FLAG); }
+#define CPSR_FLAG(FLAG, BOOL) { if (BOOL) CPSR = CPSR | (FLAG); else CPSR = CPSR & ~(FLAG); }
+#define PC_REG_READ(N, A)	(N == 15 ? *ptr_R[N] + (A) : *ptr_R[N])
+#define PC_REG_SET(N, V)	if (N == 15) { \
+								*ptr_R[N] = (V) & 0xFFFFFFFE; \
+								pipeline_needs_flush = true; \
+							} else { \
+								*ptr_R[N] = (V); \
+							}
 
 #ifdef GBA_DEBUG
 #include <stdarg.h>
@@ -28,7 +35,7 @@ static inline void CPU_LOG(const bool must_log, const uint32_t pc, const char* f
 void Limeboy::AGB::ARM7TDMI::thumb_bx(uint32_t opcode)
 {
 	uint8_t Rm = opcode >> 3 & 0xF;
-	uint32_t addr = register_read(Rm);
+	uint32_t addr = *ptr_R[Rm];
 
 	#ifdef GBA_DEBUG
 	CPU_LOG(AGB::must_log, instr.addr, "BX %08X", addr);
@@ -127,8 +134,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_bl_blx(uint32_t opcode)
 
 	if (H) // suffix (lower 11 bits)
 	{
-		uint32_t address = register_read(LR) + (offset << 1);
-		register_set(LR, (R[15] - 2) | 1);
+		uint32_t address = *ptr_R[14] + (offset << 1);
+		*ptr_R[14] = (R[15] - 2) | 1;
 		R[15] = address & ~1;
 		pipeline_needs_flush = true;
 
@@ -140,7 +147,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_bl_blx(uint32_t opcode)
 	{
 		if (offset & 0x400) offset |= 0xFFFFF800;
 		offset <<= 12;
-		register_set(LR, R[15] + (int)offset);
+		*ptr_R[14] = R[15] + (int)offset;
 
 		#ifdef GBA_DEBUG
 		CPU_LOG(AGB::must_log, instr.addr, "BL %08X", offset);
@@ -511,8 +518,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(uint32_t opcode)
 		#endif
 
 		int s_cycles = 0;
-		address = register_read(SP);
-		address_end = register_read(SP) + 4 * (set_bits + R_bit);
+		address = *ptr_R[13];
+		address_end = *ptr_R[13] + 4 * (set_bits + R_bit);
 
 		#define RLIST_R(N)	if (Rlist[N]) { \
 								R[N] = AGB::bus.read32(address & ~3); /*// force-align*/\
@@ -543,7 +550,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(uint32_t opcode)
 			printf("[ARMv4:%08X] POP address mismatch\n", R[15] - 4);
 			assert(0);
 		}
-		register_set(SP, address_end);
+		*ptr_R[13] = address_end;
 
 		cycles += S_CYCLE(R_bit ? s_cycles + 1 : s_cycles) + N_CYCLE(R_bit ? 2 : 1) + I_CYCLE(1);
 	}
@@ -554,8 +561,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(uint32_t opcode)
 		#ifdef GBA_DEBUG
 		CPU_LOG(AGB::must_log, instr.addr, "PUSH {%s%s}", Rlist_log, R_bit ? ",LR" : "");
 		#endif
-		address = register_read(SP) - 4 * (set_bits + R_bit);
-		address_end = register_read(SP) - 4;
+		address = *ptr_R[13] - 4 * (set_bits + R_bit);
+		address_end = *ptr_R[13] - 4;
 
 		#define RLIST_R(N)	if (Rlist[N]) { \
 								AGB::bus.write32(address & ~3, R[N]); /*// force-align*/\
@@ -574,7 +581,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(uint32_t opcode)
 
 		if (R_bit)
 		{
-			AGB::bus.write32(address & ~3, register_read(LR)); // force-align
+			AGB::bus.write32(address & ~3, *ptr_R[14]); // force-align
 			address += 4;
 			s_cycles++;
 		}
@@ -584,7 +591,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(uint32_t opcode)
 			printf("[ARMv4:%08X] PUSH address mismatch\n", R[15] - 4);
 			assert(0);
 		}
-		register_set(SP, register_read(SP) - 4 * (set_bits + R_bit));
+		*ptr_R[13] = *ptr_R[13] - 4 * (set_bits + R_bit);
 
 		s_cycles = std::max(s_cycles-1, 0);
 		cycles += S_CYCLE(s_cycles) + N_CYCLE(2);
@@ -601,9 +608,9 @@ void Limeboy::AGB::ARM7TDMI::thumb_add_sub_sp(uint32_t opcode)
 	#endif
 
 	if (S)
-		register_set(SP, register_read(SP) - value);
+		*ptr_R[13] = *ptr_R[13] - value;
 	else
-		register_set(SP, register_read(SP) + value);
+		*ptr_R[13] = *ptr_R[13] + value;
 
 	cycles += S_CYCLE(1);
 }
@@ -1039,7 +1046,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_add_cmp_mov_hi(uint32_t opcode)
 			CPU_LOG(AGB::must_log, instr.addr, "ADD R%d,R%d", Rd, Rs);
 			#endif
 
-			register_set(Rd, register_read(Rd) + register_read(Rs));
+			PC_REG_SET(Rd, *ptr_R[Rd] + *ptr_R[Rs]);
 
 			cycles += S_CYCLE(1);
 			break;
@@ -1050,8 +1057,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_add_cmp_mov_hi(uint32_t opcode)
 			CPU_LOG(AGB::must_log, instr.addr, "CMP R%d,R%d", Rd, Rs);
 			#endif
 
-			uint32_t operand1 = register_read(Rd);
-			uint32_t operand2 = register_read(Rs);
+			uint32_t operand1 = *ptr_R[Rd];
+			uint32_t operand2 = *ptr_R[Rs];
 			uint32_t result = operand1 - operand2;
 
 			CPSR_FLAG(fN, result & 0x80000000)
@@ -1068,7 +1075,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_add_cmp_mov_hi(uint32_t opcode)
 			CPU_LOG(AGB::must_log, instr.addr, "MOV R%d,R%d", Rd, Rs);
 			#endif
 
-			register_set(Rd, register_read(Rs));
+			PC_REG_SET(Rd, *ptr_R[Rs]);
 
 			cycles += S_CYCLE(1);
 			break;
@@ -1079,7 +1086,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_add_cmp_mov_hi(uint32_t opcode)
 			CPU_LOG(AGB::must_log, instr.addr, "BX R%d", Rs);
 			#endif
 
-			uint32_t value = register_read(Rs);
+			uint32_t value = *ptr_R[Rs];
 			if (!(value & 1))
 				CPSR &= ~fT;
 			R[15] = value & 0xFFFFFFFE;
@@ -1095,7 +1102,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldr_str_sp(uint32_t opcode)
 {
 	uint8_t Rd = opcode >> 8 & 7;
 	uint32_t Word8 = (opcode & 0xFF) << 2;
-	uint32_t address = register_read(SP) + Word8;
+	uint32_t address = *ptr_R[13] + Word8;
 	bool L = opcode >> 11 & 1;
 
 	if (L)
@@ -1133,7 +1140,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_add_sp_or_pc(uint32_t opcode)
 	CPU_LOG(AGB::must_log, instr.addr, "ADD R%d,%s,#%d", Rd, is_SP ? "SP" : "PC", Word8);
 	#endif
 
-	R[Rd] = (is_SP ? register_read(SP) : (register_read(PC) & 0xFFFFFFFC)) + Word8;
+	R[Rd] = (is_SP ? *ptr_R[13] : (R[15] & 0xFFFFFFFC)) + Word8;
 
 	cycles += S_CYCLE(1);
 }

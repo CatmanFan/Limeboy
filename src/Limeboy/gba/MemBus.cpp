@@ -222,7 +222,7 @@ uint32_t Limeboy::AGB::MemBus::read32(uint32_t addr)
 	}
 	else if (addr >= 0x06000000 && addr <= 0x06FFFFFF)
 	{
-		addr &= addr > 0x06018000 ? 0x7FFF : 0x1FFFF;
+		addr &= (addr & 0x1FFFF) >= 0x18000 ? 0x7FFF : 0x1FFFF;
 		return VRAM[addr] | (VRAM[addr+1] << 8) | (VRAM[addr+2] << 16) | (VRAM[addr+3] << 24);
 	}
 	else if (addr >= 0x07000000 && addr <= 0x07FFFFFF)
