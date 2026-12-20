@@ -195,9 +195,11 @@ namespace Limeboy
 			}, *ptr_SPSR = NULL;
 
 			// Holds the pipelines
+			typedef int (Limeboy::AGB::ARM7TDMI::*A7TDMI_Instr)(uint32_t);
+			A7TDMI_Instr armLut[4096];
+			A7TDMI_Instr thumbLut[256];
+			A7TDMI_Instr instr[2];
 			uint32_t instr_data[2];
-			uint8_t instr[2];
-			uint8_t cycles = 0;
 			bool pipeline_needs_flush;
 
 			inline void update_CPSR(uint32_t value)
@@ -274,51 +276,6 @@ namespace Limeboy
 						break;
 				}
 			}
-
-			struct A7TDMI_Instr
-			{
-				int (Limeboy::AGB::ARM7TDMI::*func)(uint32_t);
-				int cycles; // number of static cycles
-			};
-
-			struct A7TDMI_Instr instructions[33]
-			{
-				{ NULL, 1 },
-				{ &Limeboy::AGB::ARM7TDMI::arm_bx, 3 },
-				{ &Limeboy::AGB::ARM7TDMI::arm_b_bl, 3 },
-				{ &Limeboy::AGB::ARM7TDMI::arm_mul_mla, 1 },
-				{ &Limeboy::AGB::ARM7TDMI::arm_mull_mlal, 1 },
-				{ &Limeboy::AGB::ARM7TDMI::arm_swp, 4 },
-				{ &Limeboy::AGB::ARM7TDMI::arm_ldr_str, 2 },
-				{ &Limeboy::AGB::ARM7TDMI::arm_data_proc, 1 },
-				{ &Limeboy::AGB::ARM7TDMI::arm_mrs, 1 },
-				{ &Limeboy::AGB::ARM7TDMI::arm_msr, 1 },
-				{ &Limeboy::AGB::ARM7TDMI::arm_swi, 3 },
-				{ &Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh, 2 },
-				{ &Limeboy::AGB::ARM7TDMI::arm_ldm_stm, 1 },
-				{ &Limeboy::AGB::ARM7TDMI::thumb_bx, 3 },
-				{ &Limeboy::AGB::ARM7TDMI::thumb_bcc, 1 },
-				{ &Limeboy::AGB::ARM7TDMI::thumb_b, 3 },
-				{ &Limeboy::AGB::ARM7TDMI::thumb_bl_blx, 4 },
-				{ &Limeboy::AGB::ARM7TDMI::thumb_swi, 3 },
-				{ &Limeboy::AGB::ARM7TDMI::thumb_ldr_relpc, 3 },
-				{ &Limeboy::AGB::ARM7TDMI::thumb_lsl_lsr_asr, 1 },
-				{ &Limeboy::AGB::ARM7TDMI::thumb_mov_cmp_add_sub, 1 },
-				{ &Limeboy::AGB::ARM7TDMI::thumb_ldr_str_reg, 2 },
-				{ &Limeboy::AGB::ARM7TDMI::thumb_ldr_str_imm, 2 },
-				{ &Limeboy::AGB::ARM7TDMI::thumb_add_sub, 1 },
-				{ &Limeboy::AGB::ARM7TDMI::thumb_push_pop, 2 },
-				{ &Limeboy::AGB::ARM7TDMI::thumb_add_sub_sp, 1 },
-				{ &Limeboy::AGB::ARM7TDMI::thumb_data_proc, 1 },
-				{ &Limeboy::AGB::ARM7TDMI::thumb_ldm_stm, 2 },
-				{ &Limeboy::AGB::ARM7TDMI::thumb_add_cmp_mov_hi, 1 },
-				{ &Limeboy::AGB::ARM7TDMI::thumb_ldr_str_sp, 2 },
-				{ &Limeboy::AGB::ARM7TDMI::thumb_add_sp_or_pc, 1 },
-				{ &Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_ldrsh_ldrsb_reg, 2 },
-				{ &Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_imm, 2 }
-			};
-			uint8_t armLut[4096];
-			uint8_t thumbLut[256];
 
 			ARM7TDMI();
 			void reset();

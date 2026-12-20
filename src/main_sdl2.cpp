@@ -243,27 +243,23 @@ int main(int argc, char** argv)
 
 				case SDL_KEYDOWN:
 				case SDL_KEYUP:
+					#ifdef USE_IMGUI
 					if (e.key.keysym.sym == SDLK_F7 && e.key.state == SDL_PRESSED)
 					{
 					#ifdef AGB_MODE
 
-						while (1) { if (gba.cpu.cycles == 0) { gba.step(); break; } else { gba.step(); } }
-
-						#ifdef USE_IMGUI
+						gba.cpu.run(1);
 						SDL_UpdateTexture(framebuffer, NULL, gba.get_video(), 240*sizeof(uint32_t));
-						#endif
 
 					#else // DMG/CGB_MODE
 
 						do { gameboy.step(); } while (/*gameboy.cpu.ops.size() != 0 ||*/ gameboy.cpu.cycles != 0);
-
-						#ifdef USE_IMGUI
 						SDL_UpdateTexture(framebuffer, NULL, gameboy.get_video(), 160*sizeof(uint32_t));
-						#endif
 
 					#endif
 					}
 					else
+					#endif
 					{
 					#ifdef AGB_MODE
 						if (e.key.keysym.sym == SDLK_x)			gba.pad.a = e.key.state == SDL_PRESSED;
@@ -287,13 +283,13 @@ int main(int argc, char** argv)
 						if (e.key.keysym.sym == SDLK_RIGHT)		gameboy.b_right = e.key.keysym.sym == SDLK_RIGHT;
 					#endif
 					#ifndef USE_IMGUI
-						#ifdef AGB_MODE
-							if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_d) gba.draw_frame = !gba.draw_frame;
-							if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_r) gba.reset();
-						#else // DMG/CGB_MODE
-							if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_r) gameboy.reset();
-						#endif
 						if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_t) throttled = !throttled;
+						#ifdef AGB_MODE
+						if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_d) gba.draw_frame = !gba.draw_frame;
+						if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_r) gba.reset();
+						#else // DMG/CGB_MODE
+						if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_r) gameboy.reset();
+						#endif
 					#endif
 					}
 					break;
@@ -384,7 +380,7 @@ int main(int argc, char** argv)
 				{
 					#ifdef AGB_MODE
 
-						while (1) { if (gba.cpu.cycles == 0) { gba.step(); break; } else { gba.step(); } }
+						gba.cpu.run(1);
 						SDL_UpdateTexture(framebuffer, NULL, gba.get_video(), 240*sizeof(uint32_t));
 
 					#else // DMG/CGB_MODE

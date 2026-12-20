@@ -71,7 +71,8 @@ int Limeboy::AGB::ARM7TDMI::arm_bx(uint32_t opcode)
 		R[15] = addr & ~3;
 	}
 	pipeline_needs_flush = true;
-	return 0;
+
+	return 3; // 2S+1N
 }
 
 int Limeboy::AGB::ARM7TDMI::arm_b_bl(uint32_t opcode)
@@ -96,7 +97,8 @@ int Limeboy::AGB::ARM7TDMI::arm_b_bl(uint32_t opcode)
 	else
 		R[15] &= ~3;
 	pipeline_needs_flush = true;
-	return 0;
+
+	return 3; // 2S+1N
 }
 
 int Limeboy::AGB::ARM7TDMI::arm_mul_mla(uint32_t opcode)
@@ -125,7 +127,7 @@ int Limeboy::AGB::ARM7TDMI::arm_mul_mla(uint32_t opcode)
 				 : (*ptr_R[Rm] & 0xFFFF0000) == 0xFFFF0000 || (*ptr_R[Rm] & 0xFFFF0000) == 0x00000000 ? 2
 				 : (*ptr_R[Rm] & 0xFF000000) == 0xFF000000 || (*ptr_R[Rm] & 0xFF000000) == 0x00000000 ? 3
 				 : 4;
-	return A ? i_cycles+1 : i_cycles;
+	return A ? i_cycles+2 : i_cycles+1; // MUL: 1S+mI, MLA: 1S+mI+1I
 }
 
 int Limeboy::AGB::ARM7TDMI::arm_mull_mlal(uint32_t opcode)
@@ -209,7 +211,7 @@ int Limeboy::AGB::ARM7TDMI::arm_mull_mlal(uint32_t opcode)
 				 : ((*ptr_R[Rm] & 0xFFFF0000) == 0xFFFF0000 && U) || (*ptr_R[Rm] & 0xFFFF0000) == 0x00000000 ? 2
 				 : ((*ptr_R[Rm] & 0xFF000000) == 0xFF000000 && U) || (*ptr_R[Rm] & 0xFF000000) == 0x00000000 ? 3
 				 : 4;
-	return i_cycles + (A ? 2 : 1);
+	return A ? 3+i_cycles : 2+i_cycles; // UMULL/SMULL: 1S+mI+1I, UMLAL/SMLAL: 1S+mI+2I
 }
 
 int Limeboy::AGB::ARM7TDMI::arm_swp(uint32_t opcode)
@@ -239,7 +241,7 @@ int Limeboy::AGB::ARM7TDMI::arm_swp(uint32_t opcode)
 		AGB::bus.write32(*ptr_R[Rn] & ~3, *ptr_R[Rm]); // force-align
 		PC_REG_SET(Rd, prev);
 	}
-	return 0;
+	return 4; // 1S+2N+1I
 }
 
 int Limeboy::AGB::ARM7TDMI::arm_swi(uint32_t opcode)
@@ -249,7 +251,7 @@ int Limeboy::AGB::ARM7TDMI::arm_swi(uint32_t opcode)
 	#endif
 
 	call_exception(ExceptionSWI);
-	return 0;
+	return 3; // 2S+1N
 }
 
 int Limeboy::AGB::ARM7TDMI::arm_ldr_str(uint32_t opcode)
@@ -336,7 +338,6 @@ int Limeboy::AGB::ARM7TDMI::arm_ldr_str(uint32_t opcode)
 		address = U ? address + offset : address - offset;
 
 	// L = LDR: Load register from memory
-	int cycle_cost = 0;
 	if (L)
 	{
 		if (B) {
@@ -353,8 +354,6 @@ int Limeboy::AGB::ARM7TDMI::arm_ldr_str(uint32_t opcode)
 			} else
 				*ptr_R[Rd] = value;
 		}
-
-		cycle_cost = Rd == R15 ? 3 : 1;
 	}
 
 	// !L = STR: Write register value to memory
@@ -373,7 +372,8 @@ int Limeboy::AGB::ARM7TDMI::arm_ldr_str(uint32_t opcode)
 	if ((!P || W) && !(L && Rd == Rn)) {
 		PC_REG_SET(Rn, address);
 	}
-	return cycle_cost;
+
+	return L ? Rd == R15 ? 5 : 3 : 2; //  LDR: 1S+1N+1I+y (y is 1S+1N if R15 as Rd), STR: 2N
 }
 
 int Limeboy::AGB::ARM7TDMI::arm_data_proc(uint32_t opcode)
@@ -387,7 +387,6 @@ int Limeboy::AGB::ARM7TDMI::arm_data_proc(uint32_t opcode)
 	uint32_t operand2;
 	bool carry_out = CPSR & FLAG_C;
 	uint8_t pc_increment = 0;
-	int cycle_cost = 0;
 
 	#ifdef GBA_DEBUG
 	char operand_log[12];
@@ -421,7 +420,6 @@ int Limeboy::AGB::ARM7TDMI::arm_data_proc(uint32_t opcode)
 			amount = opcode >> 7 & 0b11111; // 5-bit unsigned integer (max: 31)
 
 		operand2 = PC_REG_READ(Rm, pc_increment);
-		cycle_cost++;
 
 		switch (opcode & 0b11'0'0000)
 		{
@@ -733,7 +731,7 @@ int Limeboy::AGB::ARM7TDMI::arm_data_proc(uint32_t opcode)
 			break;
 	}
 
-	return cycle_cost + (Rd == R15 ? 2 : 1);
+	return 1 + (Rd == R15 && op != 0b1010 && op != 0b1011 && op != 0b1001 && op != 0b1000 ? 2 : 0) + (!I ? 1 : 0); // 1S+x+y (x=1I if Op2 shifted) (y=1S+1N if Rd == R15)
 }
 
 int Limeboy::AGB::ARM7TDMI::arm_mrs(uint32_t opcode)
@@ -746,7 +744,7 @@ int Limeboy::AGB::ARM7TDMI::arm_mrs(uint32_t opcode)
 
 	PC_REG_SET(Rd, R_bit && ptr_SPSR ? *ptr_SPSR : CPSR);
 
-	return 0;
+	return 1; // 1S
 }
 
 int Limeboy::AGB::ARM7TDMI::arm_msr(uint32_t opcode)
@@ -795,7 +793,7 @@ int Limeboy::AGB::ARM7TDMI::arm_msr(uint32_t opcode)
 		if (c && (CPSR & SystemMode) != UserMode) { update_CPSR((CPSR & 0xFFFFFF00) | (value & 0x000000FF)); }
 	}
 
-	return 0;
+	return 1; // 1S
 }
 
 int Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh(uint32_t opcode)
@@ -811,7 +809,6 @@ int Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh(uint32_t opcode)
 	bool P = opcode >> 24 & 1;
 	uint32_t address = *ptr_R[Rn];
 	uint32_t offset;
-	int cycle_cost = 0;
 
 	#ifdef GBA_DEBUG
 	char offset_log[32];
@@ -887,8 +884,6 @@ int Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh(uint32_t opcode)
 			if (S && (value & 0x80)) value |= 0xFFFFFF00;
 			PC_REG_SET(Rd, value);
 		}
-
-		cycle_cost = Rd == R15 ? 3 : 1;
 	}
 
 	// !L = STRH: Halfword store
@@ -906,9 +901,10 @@ int Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh(uint32_t opcode)
 		PC_REG_SET(Rn, address);
 	}
 
-	return cycle_cost;
+	return L ? Rd == R15 ? 5 : 3 : 2; // LDR: 1S+1N+1I+y (y=1S+1N if R15 as Rd)
 }
 
+// TO-DO: Verify cycle count for this one
 int Limeboy::AGB::ARM7TDMI::arm_ldm_stm(uint32_t opcode)
 {
 	uint8_t Rn = opcode >> 16 & 0xF;
@@ -965,22 +961,11 @@ int Limeboy::AGB::ARM7TDMI::arm_ldm_stm(uint32_t opcode)
 		}
 		CPU_LOG(AGB::must_log, instr.addr, "%sM%s%s%s R%d%s,{%s}%s", L ? "LD" : "ST", U ? "I" : "D", P ? "B" : "A", ARM_COND_NAME, Rn, W ? "!" : "", Rlist_log, S ? "^" : "");
 	#else
-		if (Rlist[0]) set_bits++;
-		if (Rlist[1]) set_bits++;
-		if (Rlist[2]) set_bits++;
-		if (Rlist[3]) set_bits++;
-		if (Rlist[4]) set_bits++;
-		if (Rlist[5]) set_bits++;
-		if (Rlist[6]) set_bits++;
-		if (Rlist[7]) set_bits++;
-		if (Rlist[8]) set_bits++;
-		if (Rlist[9]) set_bits++;
-		if (Rlist[10]) set_bits++;
-		if (Rlist[11]) set_bits++;
-		if (Rlist[12]) set_bits++;
-		if (Rlist[13]) set_bits++;
-		if (Rlist[14]) set_bits++;
-		if (Rlist[15]) set_bits++;
+		for (int i = 0; i < 16; i++)
+		{
+			if (Rlist[i])
+				set_bits++;
+		}
 	#endif
 
 	if (set_bits == 0)
@@ -1008,8 +993,6 @@ int Limeboy::AGB::ARM7TDMI::arm_ldm_stm(uint32_t opcode)
 	// L = LDM
 	if (L)
 	{
-		int s_cycles = 0;
-		int n_cycles = 1;
 		uint32_t reg_data;
 
 		for (int i = 0; i < 15; i++)
@@ -1022,7 +1005,7 @@ int Limeboy::AGB::ARM7TDMI::arm_ldm_stm(uint32_t opcode)
 					PC_REG_SET(i, reg_data);
 				}
 				if (set_bits > 0) address += 4;
-				s_cycles++;
+				cycle_cost++;
 			}
 		}
 
@@ -1035,17 +1018,14 @@ int Limeboy::AGB::ARM7TDMI::arm_ldm_stm(uint32_t opcode)
 			if (set_bits > 0)
 				address += 4;
 
-			n_cycles++;
-			s_cycles+=2;
+			// y=1S+1N if R15 in Rlist
+			cycle_cost+=2;
 		}
-
-		cycle_cost = s_cycles + n_cycles;
 	}
 
 	// !L = STM
 	else
 	{
-		int s_cycles = 0;
 		uint32_t reg_data;
 		bool Rlist_first = true;
 
@@ -1063,7 +1043,7 @@ int Limeboy::AGB::ARM7TDMI::arm_ldm_stm(uint32_t opcode)
 					address += 4;
 
 				Rlist_first = false;
-				s_cycles++;
+				cycle_cost++;
 			}
 		}
 
@@ -1079,10 +1059,10 @@ int Limeboy::AGB::ARM7TDMI::arm_ldm_stm(uint32_t opcode)
 				address += 4;
 
 			Rlist_first = false;
-			s_cycles++;
+			cycle_cost++;
 		}
 
-		cycle_cost = std::max(s_cycles-1, 0) + 1;
+		cycle_cost = cycle_cost > 1 ? cycle_cost-1 : 0;
 	}
 
 	if (address_end != address - 4)
@@ -1103,5 +1083,5 @@ int Limeboy::AGB::ARM7TDMI::arm_ldm_stm(uint32_t opcode)
 	if (L && S && Rlist[15] && ptr_SPSR)
 		update_CPSR(*ptr_SPSR);
 
-	return cycle_cost;
+	return L ? cycle_cost + 2 : cycle_cost + 2; // LDM: nS+1N+1I+y, STM: (n-1)S+2N
 }

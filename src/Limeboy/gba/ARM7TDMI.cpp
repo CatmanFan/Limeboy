@@ -5,53 +5,53 @@ Limeboy::AGB::ARM7TDMI::ARM7TDMI()
 	// Build lookup table
 	for (int i = 0; i < 4096; i++)
 	{
-		if ((i & 0b111'11100'1111) == 0b000'00000'1001) armLut[i] = 3;
-		else if ((i & 0b111'11000'1111) == 0b000'01000'1001) armLut[i] = 4;
-		else if ((i & 0b111'11011'1111) == 0b000'10000'1001) armLut[i] = 5;
-		else if ((i & 0b111'00000'1111) == 0b000'00000'1011) armLut[i] = 11; // LDRH/STRH
-		else if ((i & 0b111'00001'1101) == 0b000'00001'1101) armLut[i] = 11; // LDRSB/LDRSH
-		else if ((i & 0b111'11011'1111) == 0b000'10000'0000) armLut[i] = 8;
-		else if ((i & 0b111'11011'1111) == 0b000'10010'0000) armLut[i] = 9; // Register
-		else if ((i & 0b111'11011'0000) == 0b001'10010'0000) armLut[i] = 9; // Immediate
-		else if ((i & 0b111'11111'1111) == 0b000'10010'0001) armLut[i] = 1;
-		else if ((i & 0b111'00000'0001) == 0b000'00000'0000) armLut[i] = 7; // Immediate Shift
-		else if ((i & 0b111'00000'1001) == 0b000'00000'0001) armLut[i] = 7; // Register Shift
-		else if ((i & 0b111'11011'0000) == 0b001'10000'0000) armLut[i] = 7; // Undef
-		else if ((i & 0b111'00000'0000) == 0b001'00000'0000) armLut[i] = 7; // Immediate Value
-		else if ((i & 0b111'00000'0000) == 0b010'00000'0000) armLut[i] = 6; // Immediate
-		else if ((i & 0b111'00000'0001) == 0b011'00000'0000) armLut[i] = 6; // Register
-		else if ((i & 0b111'00000'0000) == 0b100'00000'0000) armLut[i] = 12;
-		else if ((i & 0b111'00000'0000) == 0b101'00000'0000) armLut[i] = 2;
-		else if ((i & 0b111'10000'0000) == 0b111'10000'0000) armLut[i] = 10;
+		if ((i & 0b111'11100'1111) == 0b000'00000'1001) armLut[i] = &arm_mul_mla;
+		else if ((i & 0b111'11000'1111) == 0b000'01000'1001) armLut[i] = &arm_mull_mlal;
+		else if ((i & 0b111'11011'1111) == 0b000'10000'1001) armLut[i] = &arm_swp;
+		else if ((i & 0b111'00000'1111) == 0b000'00000'1011) armLut[i] = &arm_ldrh_strh_ldrsb_ldrsh; // LDRH/STRH
+		else if ((i & 0b111'00001'1101) == 0b000'00001'1101) armLut[i] = &arm_ldrh_strh_ldrsb_ldrsh; // LDRSB/LDRSH
+		else if ((i & 0b111'11011'1111) == 0b000'10000'0000) armLut[i] = &arm_mrs;
+		else if ((i & 0b111'11011'1111) == 0b000'10010'0000) armLut[i] = &arm_msr; // Register
+		else if ((i & 0b111'11011'0000) == 0b001'10010'0000) armLut[i] = &arm_msr; // Immediate
+		else if ((i & 0b111'11111'1111) == 0b000'10010'0001) armLut[i] = &arm_bx;
+		else if ((i & 0b111'00000'0001) == 0b000'00000'0000) armLut[i] = &arm_data_proc; // Immediate Shift
+		else if ((i & 0b111'00000'1001) == 0b000'00000'0001) armLut[i] = &arm_data_proc; // Register Shift
+		else if ((i & 0b111'11011'0000) == 0b001'10000'0000) armLut[i] = &arm_data_proc; // Undef
+		else if ((i & 0b111'00000'0000) == 0b001'00000'0000) armLut[i] = &arm_data_proc; // Immediate Value
+		else if ((i & 0b111'00000'0000) == 0b010'00000'0000) armLut[i] = &arm_ldr_str; // Immediate
+		else if ((i & 0b111'00000'0001) == 0b011'00000'0000) armLut[i] = &arm_ldr_str; // Register
+		else if ((i & 0b111'00000'0000) == 0b100'00000'0000) armLut[i] = &arm_ldm_stm;
+		else if ((i & 0b111'00000'0000) == 0b101'00000'0000) armLut[i] = &arm_b_bl;
+		else if ((i & 0b111'10000'0000) == 0b111'10000'0000) armLut[i] = &arm_swi;
 	}
 
 	for (int i = 0; i < 256; i++)
 	{
-		if ((i & 0b11111000) == 0b00011000) thumbLut[i] = 23;
-		else if ((i & 0b11100000) == 0b00000000) thumbLut[i] = 19;
-		else if ((i & 0b11100000) == 0b00100000) thumbLut[i] = 20;
-		else if ((i & 0b11111100) == 0b01000000) thumbLut[i] = 26;
-		else if (i == 0b01000111) thumbLut[i] = 13;
-		else if ((i & 0b11111100) == 0b01000100) thumbLut[i] = 28;
-		else if ((i & 0b11111000) == 0b01001000) thumbLut[i] = 18;
-		else if ((i & 0b11110110) == 0b01010010) thumbLut[i] = 31; // LDRH/STRH
-		else if ((i & 0b11110110) == 0b01010110) thumbLut[i] = 31; // LDRSH/LDRSB
-		else if ((i & 0b11110110) == 0b01010000) thumbLut[i] = 21; // LDR/STR Register
-		else if ((i & 0b11110110) == 0b01010100) thumbLut[i] = 21; // LDRB/STRB Register
-		else if ((i & 0b11110000) == 0b01100000) thumbLut[i] = 22; // LDR/STR Immediate
-		else if ((i & 0b11110000) == 0b01110000) thumbLut[i] = 22; // LDRB/STRB Immediate
-		else if ((i & 0b11110000) == 0b10000000) thumbLut[i] = 32;
-		else if ((i & 0b11110000) == 0b10010000) thumbLut[i] = 29;
-		else if ((i & 0b11110000) == 0b10100000) thumbLut[i] = 30;
-		else if (i == 0b10110000) thumbLut[i] = 25;
-		else if ((i & 0b11110110) == 0b10110100) thumbLut[i] = 24;
-		else if ((i & 0b11110000) == 0b11000000) thumbLut[i] = 27;
-		else if (i == 0b11011111) thumbLut[i] = 17;
-		else if (i == 0b11011110) thumbLut[i] = 14; // Undef
-		else if ((i & 0b11110000) == 0b11010000) thumbLut[i] = 14; // Cond
-		else if ((i & 0b11111000) == 0b11100000) thumbLut[i] = 15;
-		else if ((i & 0b11111000) == 0b11110000) thumbLut[i] = 16; // Prefixed
-		else if ((i & 0b11111000) == 0b11111000) thumbLut[i] = 16; // Suffixed (BL)
+		if ((i & 0b11111000) == 0b00011000) thumbLut[i] = &thumb_add_sub;
+		else if ((i & 0b11100000) == 0b00000000) thumbLut[i] = &thumb_lsl_lsr_asr;
+		else if ((i & 0b11100000) == 0b00100000) thumbLut[i] = &thumb_mov_cmp_add_sub;
+		else if ((i & 0b11111100) == 0b01000000) thumbLut[i] = &thumb_data_proc;
+		else if (i == 0b01000111) thumbLut[i] = &thumb_bx;
+		else if ((i & 0b11111100) == 0b01000100) thumbLut[i] = &thumb_add_cmp_mov_hi;
+		else if ((i & 0b11111000) == 0b01001000) thumbLut[i] = &thumb_ldr_relpc;
+		else if ((i & 0b11110110) == 0b01010010) thumbLut[i] = &thumb_ldrh_strh_ldrsh_ldrsb_reg; // LDRH/STRH
+		else if ((i & 0b11110110) == 0b01010110) thumbLut[i] = &thumb_ldrh_strh_ldrsh_ldrsb_reg; // LDRSH/LDRSB
+		else if ((i & 0b11110110) == 0b01010000) thumbLut[i] = &thumb_ldr_str_reg; // LDR/STR Register
+		else if ((i & 0b11110110) == 0b01010100) thumbLut[i] = &thumb_ldr_str_reg; // LDRB/STRB Register
+		else if ((i & 0b11110000) == 0b01100000) thumbLut[i] = &thumb_ldr_str_imm; // LDR/STR Immediate
+		else if ((i & 0b11110000) == 0b01110000) thumbLut[i] = &thumb_ldr_str_imm; // LDRB/STRB Immediate
+		else if ((i & 0b11110000) == 0b10000000) thumbLut[i] = &thumb_ldrh_strh_imm;
+		else if ((i & 0b11110000) == 0b10010000) thumbLut[i] = &thumb_ldr_str_sp;
+		else if ((i & 0b11110000) == 0b10100000) thumbLut[i] = &thumb_add_sp_or_pc;
+		else if (i == 0b10110000) thumbLut[i] = &thumb_add_sub_sp;
+		else if ((i & 0b11110110) == 0b10110100) thumbLut[i] = &thumb_push_pop;
+		else if ((i & 0b11110000) == 0b11000000) thumbLut[i] = &thumb_ldm_stm;
+		else if (i == 0b11011111) thumbLut[i] = &thumb_swi;
+		else if (i == 0b11011110) thumbLut[i] = &thumb_bcc; // Undef
+		else if ((i & 0b11110000) == 0b11010000) thumbLut[i] = &thumb_bcc; // Cond
+		else if ((i & 0b11111000) == 0b11100000) thumbLut[i] = &thumb_b;
+		else if ((i & 0b11111000) == 0b11110000) thumbLut[i] = &thumb_bl_blx; // Prefixed
+		else if ((i & 0b11111000) == 0b11111000) thumbLut[i] = &thumb_bl_blx; // Suffixed (BL)
 	}
 
 	reset();
@@ -90,7 +90,7 @@ void Limeboy::AGB::ARM7TDMI::reset()
 
 void Limeboy::AGB::ARM7TDMI::step()
 {
-	if (cycles && cycles--) return;
+	// if (cycles && cycles--) return;
 
 	// Execute the three stages of the pipeline
 	{
@@ -100,7 +100,7 @@ void Limeboy::AGB::ARM7TDMI::step()
 		if (instr[0])
 		{
 			if (CPSR & fT)
-				(this->*instructions[instr[0]].func)(instr_data[1]);
+				(this->*instr[0])(instr_data[1]);
 			else
 			{
 				bool ARM_COND = false;
@@ -124,13 +124,13 @@ void Limeboy::AGB::ARM7TDMI::step()
 				}
 
 				if (ARM_COND)
-					(this->*instructions[instr[0]].func)(instr_data[1]);
-				else
-					cycles++;
+					(this->*instr[0])(instr_data[1]);
+				// else
+					// cycles++;
 			}
 		}
-		else
-			cycles++;
+		// else
+			// cycles++;
 	}
 
 	// Service IRQ
@@ -167,7 +167,7 @@ void Limeboy::AGB::ARM7TDMI::step()
 	{
 		// Flush pipeline
 		pipeline_needs_flush = false;
-		instr[0] = instr[1] = 0;
+		instr[0] = instr[1] = NULL;
 		instr_data[0] = instr_data[1] = 0;
 	}
 	else
@@ -177,7 +177,7 @@ void Limeboy::AGB::ARM7TDMI::step()
 		R[15] += (CPSR & fT) ? 2 : 4;
 
 		instr[1] = instr[0];
-		instr[0] = 0;
+		instr[0] = NULL;
 	}
 }
 
@@ -191,33 +191,34 @@ int Limeboy::AGB::ARM7TDMI::run(int cycles)
 								   : armLut[(instr_data[1] >> 4 & 0b1111) | (instr_data[1] >> 16 & 0b111111110000)];
 
 			if (CPSR & fT)
-				executed += instr[0] ? (this->*instructions[instr[0]].func)(instr_data[1]) + this->instructions[instr[0]].cycles : this->instructions[0].cycles;
+				executed += instr[0] ? (this->*instr[0])(instr_data[1]) : 1;
 			else
 			{
 				bool ARM_COND = false;
+				bool Z = CPSR & fZ;
+				bool C = CPSR & fC;
+				bool N = CPSR & fN;
+				bool V = CPSR & fV;
 				switch (instr_data[1] >> 28)
 				{
-					case 0b0000: ARM_COND = CPSR & fZ; break;
-					case 0b0001: ARM_COND = !(CPSR & fZ); break;
-					case 0b0010: ARM_COND = CPSR & fC; break;
-					case 0b0011: ARM_COND = !(CPSR & fC); break;
-					case 0b0100: ARM_COND = CPSR & fN; break;
-					case 0b0101: ARM_COND = !(CPSR & fN); break;
-					case 0b0110: ARM_COND = CPSR & fV; break;
-					case 0b0111: ARM_COND = !(CPSR & fV); break;
-					case 0b1000: ARM_COND = (CPSR & fC) && !(CPSR & fZ); break;
-					case 0b1001: ARM_COND = !(CPSR & fC) || (CPSR & fZ); break;
-					case 0b1010: ARM_COND = (((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
-					case 0b1011: ARM_COND = !(((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
-					case 0b1100: ARM_COND = !(CPSR & fZ) && (((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
-					case 0b1101: ARM_COND = (CPSR & fZ)  || !(((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
+					case 0b0000: ARM_COND = Z; break;
+					case 0b0001: ARM_COND = !Z; break;
+					case 0b0010: ARM_COND = C; break;
+					case 0b0011: ARM_COND = !C; break;
+					case 0b0100: ARM_COND = N; break;
+					case 0b0101: ARM_COND = !N; break;
+					case 0b0110: ARM_COND = V; break;
+					case 0b0111: ARM_COND = !V; break;
+					case 0b1000: ARM_COND = C && !Z; break;
+					case 0b1001: ARM_COND = !C || Z; break;
+					case 0b1010: ARM_COND = N == V; break;
+					case 0b1011: ARM_COND = N != V; break;
+					case 0b1100: ARM_COND = !Z && N == V; break;
+					case 0b1101: ARM_COND = Z || N != V; break;
 					case 0b1110: ARM_COND = true; break;
 				}
 
-				if (ARM_COND)
-					executed += instr[0] ? (this->*instructions[instr[0]].func)(instr_data[1]) + this->instructions[instr[0]].cycles : this->instructions[0].cycles;
-				else
-					executed++;
+				executed += instr[0] && ARM_COND ? (this->*instr[0])(instr_data[1]) : 1;
 			}
 		}
 
@@ -255,7 +256,7 @@ int Limeboy::AGB::ARM7TDMI::run(int cycles)
 		{
 			// Flush pipeline
 			pipeline_needs_flush = false;
-			instr[0] = instr[1] = 0;
+			instr[0] = instr[1] = NULL;
 			instr_data[0] = instr_data[1] = 0;
 		}
 		else
@@ -265,7 +266,7 @@ int Limeboy::AGB::ARM7TDMI::run(int cycles)
 			R[15] += (CPSR & fT) ? 2 : 4;
 
 			instr[1] = instr[0];
-			instr[0] = 0;
+			instr[0] = NULL;
 		}
 	} while (executed < cycles);
 
