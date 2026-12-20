@@ -6,10 +6,14 @@
 #include <thread>
 
 #include <SDL2/SDL.h>
-#include "Limeboy/Limeboy.hpp"
 
 // #define USE_IMGUI
 #define AGB_MODE
+#ifdef AGB_MODE
+	#include "Limeboy/GBA.hpp"
+#else
+	#include "Limeboy/GB.hpp"
+#endif
 
 #include <chrono>
 class FPSLimiter {
@@ -111,10 +115,10 @@ static FPSLimiter fpsLimiter;
 
 			m_frames++;
 			m_elapsedTime = std::chrono::high_resolution_clock::now().time_since_epoch().count() - m_startTime;
-			if (m_elapsedTime >= 1000000000)
+			if (m_elapsedTime >= 250000000)
 			{
 				char title[64];
-				sprintf(title, "Limeboy (%lld FPS)", m_frames);
+				sprintf(title, "Limeboy (%lld FPS)", m_frames*4);
 				SDL_SetWindowTitle(this->window, title);
 
 				m_startTime = std::chrono::high_resolution_clock::now().time_since_epoch().count();
@@ -172,13 +176,6 @@ int main(int argc, char** argv)
         printf("unable to access rom, exiting\n");
         return 1;
     }
-
-	// std::string string_test = "Test";
-	std::string string_test = "Tester les instructions";
-	// std::string string_core = "Core";
-	std::string string_core = "Processeur";
-	// std::string string_run_instr = "Step intr.";
-	std::string string_run_instr = "Exécuter une instruction";
 
 	#ifdef AGB_MODE
 
@@ -291,6 +288,7 @@ int main(int argc, char** argv)
 					#endif
 					#ifndef USE_IMGUI
 						#ifdef AGB_MODE
+							if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_d) gba.draw_frame = !gba.draw_frame;
 							if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_r) gba.reset();
 						#else // DMG/CGB_MODE
 							if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_r) gameboy.reset();
@@ -345,51 +343,17 @@ int main(int argc, char** argv)
 
 			// Create the ImGui interface
 			ImGui::SetNextWindowPos(ImVec2(520,11));
-			ImGui::Begin(string_core.c_str(), NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize);
+			ImGui::Begin("Core", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize);
 				#ifdef AGB_MODE
-					ImGui::Text("R0:   %08X   R1:   %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R0), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R1));
-					ImGui::Text("R2:   %08X   R3:   %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R2), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R3));
-					ImGui::Text("R4:   %08X   R5:   %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R4), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R5));
-					ImGui::Text("R6:   %08X   R7:   %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R6), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R7));
-					ImGui::Text("R8:   %08X   R9:   %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R8), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R9));
-					ImGui::Text("R10:  %08X   R11:  %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R10), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R11));
-					ImGui::Text("R12:  %08X   SP:   %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R12), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R13));
-					ImGui::Text("LR:   %08X   PC:   %08X", gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R14), gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::R15));
-					switch (gba.cpu.CPSR & Limeboy::AGB::ARM7TDMI::A7TDMI_CpsrFlags::SystemMode)
-					{
-						default:
-							ImGui::Text("CPSR: %08X   SPSR: -", gba.cpu.CPSR);
-							ImGui::Text("??? mode");
-							break;
-						case Limeboy::AGB::ARM7TDMI::A7TDMI_CpsrFlags::UserMode:
-							ImGui::Text("CPSR: %08X   SPSR: -", gba.cpu.CPSR);
-							ImGui::Text("User mode");
-							break;
-						case Limeboy::AGB::ARM7TDMI::A7TDMI_CpsrFlags::FIQMode:
-							ImGui::Text("CPSR: %08X   SPSR: %08X", gba.cpu.CPSR, gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::SPSR));
-							ImGui::Text("FIQ mode");
-							break;
-						case Limeboy::AGB::ARM7TDMI::A7TDMI_CpsrFlags::IRQMode:
-							ImGui::Text("CPSR: %08X   SPSR: %08X", gba.cpu.CPSR, gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::SPSR));
-							ImGui::Text("IRQ mode");
-							break;
-						case Limeboy::AGB::ARM7TDMI::A7TDMI_CpsrFlags::SupervisorMode:
-							ImGui::Text("CPSR: %08X   SPSR: %08X", gba.cpu.CPSR, gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::SPSR));
-							ImGui::Text("Supervisor mode");
-							break;
-						case Limeboy::AGB::ARM7TDMI::A7TDMI_CpsrFlags::AbortMode:
-							ImGui::Text("CPSR: %08X   SPSR: %08X", gba.cpu.CPSR, gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::SPSR));
-							ImGui::Text("Abort mode");
-							break;
-						case Limeboy::AGB::ARM7TDMI::A7TDMI_CpsrFlags::UndefinedMode:
-							ImGui::Text("CPSR: %08X   SPSR: %08X", gba.cpu.CPSR, gba.cpu.register_read(Limeboy::AGB::ARM7TDMI::SPSR));
-							ImGui::Text("Undefined mode");
-							break;
-						case Limeboy::AGB::ARM7TDMI::A7TDMI_CpsrFlags::SystemMode:
-							ImGui::Text("CPSR: %08X   SPSR: -", gba.cpu.CPSR);
-							ImGui::Text("System mode");
-							break;
-					}
+					ImGui::Text("CPSR: %08X", gba.cpu.CPSR);
+					ImGui::Text("R0:   %08X  R1:   %08X", *gba.cpu.ptr_R[0], *gba.cpu.ptr_R[1]);
+					ImGui::Text("R2:   %08X  R3:   %08X", *gba.cpu.ptr_R[2], *gba.cpu.ptr_R[3]);
+					ImGui::Text("R4:   %08X  R5:   %08X", *gba.cpu.ptr_R[4], *gba.cpu.ptr_R[5]);
+					ImGui::Text("R6:   %08X  R7:   %08X", *gba.cpu.ptr_R[6], *gba.cpu.ptr_R[7]);
+					ImGui::Text("R8:   %08X  R9:   %08X", *gba.cpu.ptr_R[8], *gba.cpu.ptr_R[9]);
+					ImGui::Text("R10:  %08X  R11:  %08X", *gba.cpu.ptr_R[10], *gba.cpu.ptr_R[11]);
+					ImGui::Text("R12:  %08X  SP:   %08X", *gba.cpu.ptr_R[12], *gba.cpu.ptr_R[13]);
+					ImGui::Text("LR:   %08X  PC:   %08X", *gba.cpu.ptr_R[14], *gba.cpu.ptr_R[15]);
 
 					ImGui::Separator();
 				#else // DMG/CGB_MODE
@@ -407,11 +371,16 @@ int main(int argc, char** argv)
 				#endif
 
 				ImGui::Checkbox("Running", &active);
-				ImGui::SameLine();
+				ImGui::Separator();
+				#ifdef AGB_MODE
+					ImGui::Checkbox("Draw frame", &gba.draw_frame);
+					ImGui::SameLine();
+				#endif
 				ImGui::Checkbox("Limit framerate", &throttled);
 				ImGui::Separator();
+
 				if (active) ImGui::BeginDisabled();
-				if (ImGui::Button(string_run_instr.c_str()))
+				if (ImGui::Button("Step intr."))
 				{
 					#ifdef AGB_MODE
 

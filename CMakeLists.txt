@@ -10,11 +10,11 @@ add_executable(${PROJECT_NAME})
 
 if (WIN32)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE LIMEBOY_SDL2__)
-	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -flto=auto -Wall -Wimplicit-fallthrough)
+	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -march=native -flto=auto -Wall -Wimplicit-fallthrough)
 endif()
 if (APPLE)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE LIMEBOY_SDL2__)
-	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -flto=auto -Wall -Wimplicit-fallthrough)
+	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -march=native -flto=auto -Wall -Wimplicit-fallthrough)
 endif()
 if (NINTENDO_3DS)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE LIMEBOY_3DS__)
@@ -28,11 +28,11 @@ endif()
 # -------------------------------------------
 target_include_directories(${PROJECT_NAME} PRIVATE src)
 target_sources(${PROJECT_NAME} PRIVATE
-	src/Limeboy/GB.hpp
 	src/Limeboy/gb/CPU.cpp
 	src/Limeboy/gb/MMU.cpp
 	src/Limeboy/gb/PPU.cpp
 	src/Limeboy/gb/APU.cpp
+	src/Limeboy/gba/ARM7TDMI.cpp
 	src/Limeboy/gba/ARM7TDMI_instr_arm.cpp
 	src/Limeboy/gba/ARM7TDMI_instr_thumb.cpp
 	src/Limeboy/gba/PPU.cpp
@@ -52,17 +52,17 @@ if (WIN32 OR APPLE)
 	target_link_libraries(${PROJECT_NAME} PRIVATE ${SDL2_LIBRARIES})
 
 	# Dear ImGUI library
-	set (IMGUI_DIR ../miniCDi/src/platforms/common/imgui)
-	target_include_directories(${PROJECT_NAME} PRIVATE ${IMGUI_DIR})
-	target_sources(${PROJECT_NAME} PRIVATE
-		${IMGUI_DIR}/imgui.cpp
-		${IMGUI_DIR}/imgui_demo.cpp
-		${IMGUI_DIR}/imgui_draw.cpp
-		${IMGUI_DIR}/imgui_tables.cpp
-		${IMGUI_DIR}/imgui_widgets.cpp
-		${IMGUI_DIR}/backends/imgui_impl_sdl2.cpp
-		${IMGUI_DIR}/backends/imgui_impl_sdlrenderer2.cpp
-	)
+	# set (IMGUI_DIR ../miniCDi/src/platforms/common/imgui)
+	# target_include_directories(${PROJECT_NAME} PRIVATE ${IMGUI_DIR})
+	# target_sources(${PROJECT_NAME} PRIVATE
+		# ${IMGUI_DIR}/imgui.cpp
+		# ${IMGUI_DIR}/imgui_demo.cpp
+		# ${IMGUI_DIR}/imgui_draw.cpp
+		# ${IMGUI_DIR}/imgui_tables.cpp
+		# ${IMGUI_DIR}/imgui_widgets.cpp
+		# ${IMGUI_DIR}/backends/imgui_impl_sdl2.cpp
+		# ${IMGUI_DIR}/backends/imgui_impl_sdlrenderer2.cpp
+	# )
 
 	target_sources(${PROJECT_NAME} PRIVATE
 		src/main_sdl2.cpp

@@ -1,7 +1,5 @@
 #include "Limeboy/GBA.hpp"
 
-using namespace Limeboy;
-
 void Limeboy::AGB::MemBus::dma_call(int num)
 {
 	if (DMA[num].enabled)
@@ -458,11 +456,10 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 		{
 			uint8_t i = (addr & 0x00C) >> 2;
 
-			bool prev_active = AGB::timers.t[i].active;
-			AGB::timers.t[i].active = value & 0b10000000;
-
-			if (!prev_active && AGB::timers.t[i].active)
+			if ((value & 0b10000000) && !AGB::timers.t[i].active)
 			{
+				AGB::timers.t[i].active = true;
+
 				uint8_t divisor = value & 3;
 				AGB::timers.t[i].divisor = divisor == 3 ? 1024
 									   : divisor == 2 ? 256
@@ -476,6 +473,8 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 				IO[(addr & ~2)] = AGB::timers.t[i].counter & 0xFF;
 				IO[(addr & ~2)+1] = AGB::timers.t[i].counter >> 8;
 			}
+			else
+				AGB::timers.t[i].active = value & 0b10000000;
 			break;
 		}
 	}

@@ -12,7 +12,9 @@
 #include "Limeboy/Limeboy.hpp"
 
 #define AGB_MODE
+#define ENABLE_FPS
 
+#ifdef ENABLE_FPS
 class FPS
 {
 	int frames;
@@ -47,6 +49,7 @@ public:
 
 	float get() { return fps; }
 };
+#endif
 
 class EmulatorWindow
 {
@@ -135,22 +138,66 @@ public:
 	}
 };
 
+#ifdef ENABLE_FPS
+static FPS fps;
+#endif
+static C2D_TextBuf dynamicBuffer;
+static C3D_RenderTarget* top;
+
+#ifdef AGB_MODE
+	static EmulatorWindow display(240, 160);
+	static Limeboy::AGB gba;
+#else // DMG/CGB_MODE
+	static EmulatorWindow display(160, 144);
+	static Limeboy::DMG gameboy;
+#endif
+
+static void drawToScreen()
+{
+	#ifdef ENABLE_FPS
+	fps.update(1);
+	C2D_TextBufClear(dynamicBuffer);
+	C2D_Text dynamicText;
+	char buffer[64];
+	snprintf(buffer, sizeof(buffer), "FPS: %.1f", fps.get());
+	C2D_TextParse(&dynamicText, dynamicBuffer, buffer);
+	C2D_TextOptimize(&dynamicText);
+	#endif
+
+	// C3D_FRAME_NONBLOCK = runs unthrottled
+	// C3D_FRAME_SYNCDRAW = syncs to nearest 10 FPS multiple ?
+	C3D_FrameBegin(C3D_FRAME_NONBLOCK);
+	C2D_TargetClear(top, C2D_Color32(0x00, 0x00, 0x00, 0xFF));
+	C2D_SceneBegin(top);
+
+	#ifdef AGB_MODE
+		display.Update_U32_RGBA8(gba.get_video());
+	#else // DMG/CGB_MODE
+		display.Update_U32_RGBA8(gameboy.get_video());
+	#endif
+	display.Draw(false);
+
+	#ifdef ENABLE_FPS
+	C2D_DrawText(&dynamicText, C2D_WithColor, 5, 6, 0.5f, 0.45f, 0.45f, C2D_Color32(0x00, 0x00, 0x00, 0x80));
+	C2D_DrawText(&dynamicText, C2D_WithColor, 5, 5, 0.5f, 0.45f, 0.45f, C2D_Color32(0xFF, 0xFF, 0xFF, 0xFF));
+	#endif
+
+	C3D_FrameEnd(0);
+}
+
 int main(int argc, char* argv[])
 {
 	gfxInitDefault();
-    C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
-    C2D_Init(C2D_DEFAULT_MAX_OBJECTS);
-    C2D_Prepare();
+	C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
+	C2D_Init(C2D_DEFAULT_MAX_OBJECTS);
+	C2D_Prepare();
 	consoleInit(GFX_BOTTOM, NULL);
 
 	osSetSpeedupEnable(true); // Enable full clock speed on N3DS
-
-	C3D_RenderTarget* top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
+	top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
 
 	#ifdef AGB_MODE
 
-		EmulatorWindow display(240, 160);
-		Limeboy::AGB gba;
 		gba.must_log = false;
 
 		if (access("sdmc:/3ds/Limeboy/gba/rom.gba", F_OK) == 0)
@@ -159,12 +206,8 @@ int main(int argc, char* argv[])
 		if (access("sdmc:/3ds/Limeboy/gba/bios.bin", F_OK) == 0)
 			gba.load_file(0x00000000, "sdmc:/3ds/Limeboy/gba/bios.bin");
 
-		// gba.reset(); (THIS CRASHES THE 3DS!!!)
-
 	#else // DMG/CGB_MODE
 
-		EmulatorWindow display(160, 144);
-		Limeboy::DMG gameboy;
 		gameboy.must_log = false;
 
 		if (access("sdmc:/3ds/Limeboy/gb/rom.gb", F_OK) == 0)
@@ -177,24 +220,21 @@ int main(int argc, char* argv[])
 
 	#endif
 
-
-	FPS fps;
-    C2D_TextBuf dynamicBuffer;
-    dynamicBuffer = C2D_TextBufNew(4096);
+	dynamicBuffer = C2D_TextBufNew(4096);
 
 	while (aptMainLoop())
 	{
-        hidScanInput();
+		hidScanInput();
 
-        u32 kDown = hidKeysDown();
-        u32 kHeld = hidKeysHeld();
+		u32 kDown = hidKeysDown();
+		u32 kHeld = hidKeysHeld();
 
-        if (kHeld & KEY_ZR)
-            break; // break in order to return to hbmenu
+		if (kDown & KEY_ZR)
+			break; // break in order to return to hbmenu
 
 		#ifdef AGB_MODE
 
-			if (kHeld & KEY_ZL)
+			if (kDown & KEY_ZL)
 				gba.reset();
 
 			gba.pad.a = kHeld & KEY_A;
@@ -211,7 +251,7 @@ int main(int argc, char* argv[])
 
 		#else // DMG/CGB_MODE
 
-			if (kHeld & KEY_ZL)
+			if (kDown & KEY_ZL)
 				gameboy.reset();
 
 			gameboy.b_a			= kHeld & KEY_A;
@@ -225,34 +265,11 @@ int main(int argc, char* argv[])
 			gameboy.run_frame();
 
 		#endif
-		fps.update(1);
 
-        C2D_TextBufClear(dynamicBuffer);
-        C2D_Text dynamicText;
-        char buffer[160];
-        snprintf(buffer, sizeof(buffer), "FPS: %.1f", fps.get());
-        C2D_TextParse(&dynamicText, dynamicBuffer, buffer);
-	    C2D_TextOptimize(&dynamicText);
-
-		// C3D_FRAME_NONBLOCK = runs unthrottled
-		// C3D_FRAME_SYNCDRAW = syncs to nearest 10 FPS multiple ?
-		C3D_FrameBegin(C3D_FRAME_NONBLOCK);
-		C2D_TargetClear(top, C2D_Color32(0x00, 0x00, 0x00, 0xFF));
-		C2D_SceneBegin(top);
-
-		#ifdef AGB_MODE
-			display.Update_U32_RGBA8(gba.get_video());
-		#else // DMG/CGB_MODE
-			display.Update_U32_RGBA8(gameboy.get_video());
-		#endif
-		display.Draw(false);
-
-        C2D_DrawText(&dynamicText, C2D_WithColor, 10.0f, 10.0f, 0.5f, 0.5f, 0.5f, C2D_Color32f(1, 1, 1, 1));
-
-		C3D_FrameEnd(0);
+		drawToScreen();
 	}
 
-    // Deinit libs
+	// Deinit libs
 	// romfsExit();
 
 	C2D_Fini();

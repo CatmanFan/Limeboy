@@ -6,11 +6,15 @@
 #include <cstdint>
 #include <cassert>
 #include <stdarg.h>
+#include <algorithm>
 
 // #define AGB_SKIP_BIOS
+#define AGB_USE_SCHEDULER
 // #define GBA_DEBUG
 
+#ifdef AGB_USE_SCHEDULER
 #include <vector>
+#endif
 
 namespace Limeboy
 {
@@ -161,13 +165,6 @@ namespace Limeboy
 			void thumb_ldrh_strh_ldrsh_ldrsb_reg(uint32_t opcode);
 			void thumb_ldrh_strh_imm(uint32_t opcode);
 
-			// Holds the pipelines
-			uint32_t instr_data[2];
-			void (Limeboy::AGB::ARM7TDMI::*instr[2])(uint32_t);
-
-			size_t cycles = 0;
-			bool pipeline_needs_flush;
-
 			uint32_t R[16], CPSR;
 
 			// Banked registers
@@ -196,6 +193,12 @@ namespace Limeboy
 				&R[14],
 				&R[15]
 			}, *ptr_SPSR = NULL;
+
+			// Holds the pipelines
+			uint32_t instr_data[2];
+			uint8_t instr[2];
+			uint8_t cycles = 0;
+			bool pipeline_needs_flush;
 
 			inline void update_CPSR(uint32_t value)
 			{
@@ -272,266 +275,57 @@ namespace Limeboy
 				}
 			}
 
-			void (Limeboy::AGB::ARM7TDMI::*armLut[4096])(uint32_t);
-			void (Limeboy::AGB::ARM7TDMI::*thumbLut[256])(uint32_t);
-
-			ARM7TDMI()
+			void (Limeboy::AGB::ARM7TDMI::*lut[33])(uint32_t) =
 			{
-				R8_fiq = R9_fiq = R10_fiq = R11_fiq =
-				R12_fiq = R13_fiq = R14_fiq = SPSR_fiq = 0;
+				NULL,
+				&Limeboy::AGB::ARM7TDMI::arm_bx,
+				&Limeboy::AGB::ARM7TDMI::arm_b_bl,
+				&Limeboy::AGB::ARM7TDMI::arm_mul_mla,
+				&Limeboy::AGB::ARM7TDMI::arm_mull_mlal,
+				&Limeboy::AGB::ARM7TDMI::arm_swp,
+				&Limeboy::AGB::ARM7TDMI::arm_ldr_str,
+				&Limeboy::AGB::ARM7TDMI::arm_data_proc,
+				&Limeboy::AGB::ARM7TDMI::arm_mrs,
+				&Limeboy::AGB::ARM7TDMI::arm_msr,
+				&Limeboy::AGB::ARM7TDMI::arm_swi,
+				&Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh,
+				&Limeboy::AGB::ARM7TDMI::arm_ldm_stm,
+				&Limeboy::AGB::ARM7TDMI::thumb_bx,
+				&Limeboy::AGB::ARM7TDMI::thumb_bcc,
+				&Limeboy::AGB::ARM7TDMI::thumb_b,
+				&Limeboy::AGB::ARM7TDMI::thumb_bl_blx,
+				&Limeboy::AGB::ARM7TDMI::thumb_swi,
+				&Limeboy::AGB::ARM7TDMI::thumb_ldr_relpc,
+				&Limeboy::AGB::ARM7TDMI::thumb_lsl_lsr_asr,
+				&Limeboy::AGB::ARM7TDMI::thumb_mov_cmp_add_sub,
+				&Limeboy::AGB::ARM7TDMI::thumb_ldr_str_reg,
+				&Limeboy::AGB::ARM7TDMI::thumb_ldr_str_imm,
+				&Limeboy::AGB::ARM7TDMI::thumb_add_sub,
+				&Limeboy::AGB::ARM7TDMI::thumb_push_pop,
+				&Limeboy::AGB::ARM7TDMI::thumb_add_sub_sp,
+				&Limeboy::AGB::ARM7TDMI::thumb_data_proc,
+				&Limeboy::AGB::ARM7TDMI::thumb_ldm_stm,
+				&Limeboy::AGB::ARM7TDMI::thumb_add_cmp_mov_hi,
+				&Limeboy::AGB::ARM7TDMI::thumb_ldr_str_sp,
+				&Limeboy::AGB::ARM7TDMI::thumb_add_sp_or_pc,
+				&Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_ldrsh_ldrsb_reg,
+				&Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_imm
+			};
+			uint8_t armLut[4096];
+			uint8_t thumbLut[256];
 
-				R13_svc = R14_svc = SPSR_svc = 0;
-				R13_abt = R14_abt = SPSR_abt = 0;
-				R13_irq = R14_irq = SPSR_irq = 0;
-				R13_und = R14_und = SPSR_und = 0;
-
-				// Build lookup table
-				for (int i = 0; i < 4096; i++)
-				{
-					if ((i & 0b111'11100'1111) == 0b000'00000'1001) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_mul_mla;
-					else if ((i & 0b111'11000'1111) == 0b000'01000'1001) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_mull_mlal;
-					else if ((i & 0b111'11011'1111) == 0b000'10000'1001) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_swp;
-					else if ((i & 0b111'00000'1111) == 0b000'00000'1011) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh; // LDRH/STRH
-					else if ((i & 0b111'00001'1101) == 0b000'00001'1101) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh; // LDRSB/LDRSH
-					else if ((i & 0b111'11011'1111) == 0b000'10000'0000) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_mrs;
-					else if ((i & 0b111'11011'1111) == 0b000'10010'0000) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_msr; // Register
-					else if ((i & 0b111'11011'0000) == 0b001'10010'0000) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_msr; // Immediate
-					else if ((i & 0b111'11111'1111) == 0b000'10010'0001) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_bx;
-					else if ((i & 0b111'00000'0001) == 0b000'00000'0000) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_data_proc; // Immediate Shift
-					else if ((i & 0b111'00000'1001) == 0b000'00000'0001) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_data_proc; // Register Shift
-					else if ((i & 0b111'11011'0000) == 0b001'10000'0000) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_data_proc; // Undef
-					else if ((i & 0b111'00000'0000) == 0b001'00000'0000) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_data_proc; // Immediate Value
-					else if ((i & 0b111'00000'0000) == 0b010'00000'0000) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_ldr_str; // Immediate
-					else if ((i & 0b111'00000'0001) == 0b011'00000'0000) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_ldr_str; // Register
-					else if ((i & 0b111'00000'0000) == 0b100'00000'0000) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_ldm_stm;
-					else if ((i & 0b111'00000'0000) == 0b101'00000'0000) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_b_bl;
-					else if ((i & 0b111'10000'0000) == 0b111'10000'0000) armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_swi;
-				}
-
-				for (int i = 0; i < 256; i++)
-				{
-					if ((i & 0b11111000) == 0b00011000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_add_sub;
-					else if ((i & 0b11100000) == 0b00000000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_lsl_lsr_asr;
-					else if ((i & 0b11100000) == 0b00100000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_mov_cmp_add_sub;
-					else if ((i & 0b11111100) == 0b01000000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_data_proc;
-					else if (i == 0b01000111) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_bx;
-					else if ((i & 0b11111100) == 0b01000100) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_add_cmp_mov_hi;
-					else if ((i & 0b11111000) == 0b01001000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldr_relpc;
-					else if ((i & 0b11110110) == 0b01010010) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_ldrsh_ldrsb_reg; // LDRH/STRH
-					else if ((i & 0b11110110) == 0b01010110) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_ldrsh_ldrsb_reg; // LDRSH/LDRSB
-					else if ((i & 0b11110110) == 0b01010000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldr_str_reg; // LDR/STR Register
-					else if ((i & 0b11110110) == 0b01010100) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldr_str_reg; // LDRB/STRB Register
-					else if ((i & 0b11110000) == 0b01100000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldr_str_imm; // LDR/STR Immediate
-					else if ((i & 0b11110000) == 0b01110000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldr_str_imm; // LDRB/STRB Immediate
-					else if ((i & 0b11110000) == 0b10000000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_imm;
-					else if ((i & 0b11110000) == 0b10010000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldr_str_sp;
-					else if ((i & 0b11110000) == 0b10100000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_add_sp_or_pc;
-					else if (i == 0b10110000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_add_sub_sp;
-					else if ((i & 0b11110110) == 0b10110100) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_push_pop;
-					else if ((i & 0b11110000) == 0b11000000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldm_stm;
-					else if (i == 0b11011111) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_swi;
-					else if (i == 0b11011110) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_bcc; // Undef
-					else if ((i & 0b11110000) == 0b11010000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_bcc; // Cond
-					else if ((i & 0b11111000) == 0b11100000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_b;
-					else if ((i & 0b11111000) == 0b11110000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_bl_blx; // Prefixed
-					else if ((i & 0b11111000) == 0b11111000) thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_bl_blx; // Suffixed (BL)
-				}
-
-				reset();
-			}
-
-			void reset()
-			{
-				R[0] = 0;
-				R[1] = 0;
-				R[2] = 0;
-				R[3] = 0;
-				R[4] = 0;
-				R[5] = 0;
-				R[6] = 0;
-				R[7] = 0;
-				R[8] = 0;
-				R[9] = 0;
-				R[10] = 0;
-				R[11] = 0;
-				R[12] = 0;
-				R[13] = 0;
-				R[14] = 0;
-				R[15] = 0;
-				CPSR = 0x00000010;
-
-				call_exception(ExceptionReset);
-			}
-
-			inline void call_exception(enum A7TDMI_Exceptions type)
-			{
-				switch (type)
-				{
-					default:
-						assert(0 && "[ARM7TDMI] Attempted to call undefined exception");
-						return;
-
-					case ExceptionReset:
-						R14_svc = R[15];
-						SPSR_svc = CPSR;
-
-						CPSR |= fF;
-						CPSR |= fI;
-						CPSR &= ~fT;
-						CPSR &= ~SystemMode;
-						CPSR |= SupervisorMode;
-
-						ptr_R[8] = &R[8];
-						ptr_R[9] = &R[9];
-						ptr_R[10] = &R[10];
-						ptr_R[11] = &R[11];
-						ptr_R[12] = &R[12];
-						ptr_R[13] = &R13_svc;
-						ptr_R[14] = &R14_svc;
-						ptr_SPSR = &SPSR_svc;
-						break;
-
-					case ExceptionSWI:
-						R14_svc = R[15] - ((CPSR & fT) ? 2 : 4);
-						SPSR_svc = CPSR;
-
-						CPSR |= fI;
-						CPSR &= ~fT;
-						CPSR &= ~SystemMode;
-						CPSR |= SupervisorMode;
-
-						ptr_R[8] = &R[8];
-						ptr_R[9] = &R[9];
-						ptr_R[10] = &R[10];
-						ptr_R[11] = &R[11];
-						ptr_R[12] = &R[12];
-						ptr_R[13] = &R13_svc;
-						ptr_R[14] = &R14_svc;
-						ptr_SPSR = &SPSR_svc;
-						break;
-
-					case ExceptionIRQ:
-						R14_irq = R[15] + ((CPSR & fT) ? 2 : 0);
-						SPSR_irq = CPSR;
-
-						CPSR |= fI;
-						CPSR &= ~fT;
-						CPSR &= ~SystemMode;
-						CPSR |= IRQMode;
-
-						ptr_R[8] = &R[8];
-						ptr_R[9] = &R[9];
-						ptr_R[10] = &R[10];
-						ptr_R[11] = &R[11];
-						ptr_R[12] = &R[12];
-						ptr_R[13] = &R13_irq;
-						ptr_R[14] = &R14_irq;
-						ptr_SPSR = &SPSR_irq;
-						break;
-				}
-
-				R[15] = (uint16_t)type << 2;
-				pipeline_needs_flush = true;
-			}
-
-			void step()
-			{
-				if (cycles && cycles--) return;
-
-				// Execute the three stages of the pipeline
-				{
-					instr[0] = (CPSR & fT) ? thumbLut[instr_data[1] >> 8 & 0xFF]
-										   : armLut[(instr_data[1] >> 4 & 0b1111) | (instr_data[1] >> 16 & 0b111111110000)];
-
-					if (instr[0] != NULL)
-					{
-						if (CPSR & fT)
-							(this->*instr[0])(instr_data[1]);
-						else
-						{
-							bool ARM_COND = false;
-							switch (instr_data[1] >> 28)
-							{
-								case 0b0000: ARM_COND = CPSR & fZ; break;
-								case 0b0001: ARM_COND = !(CPSR & fZ); break;
-								case 0b0010: ARM_COND = CPSR & fC; break;
-								case 0b0011: ARM_COND = !(CPSR & fC); break;
-								case 0b0100: ARM_COND = CPSR & fN; break;
-								case 0b0101: ARM_COND = !(CPSR & fN); break;
-								case 0b0110: ARM_COND = CPSR & fV; break;
-								case 0b0111: ARM_COND = !(CPSR & fV); break;
-								case 0b1000: ARM_COND = (CPSR & fC) && !(CPSR & fZ); break;
-								case 0b1001: ARM_COND = !(CPSR & fC) || (CPSR & fZ); break;
-								case 0b1010: ARM_COND = (((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
-								case 0b1011: ARM_COND = !(((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
-								case 0b1100: ARM_COND = !(CPSR & fZ) && (((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
-								case 0b1101: ARM_COND = (CPSR & fZ)  || !(((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
-								case 0b1110: ARM_COND = true; break;
-							}
-
-							if (ARM_COND)
-								(this->*instr[0])(instr_data[1]);
-							else
-								cycles++;
-						}
-					}
-					else
-						cycles++;
-				}
-
-				// Service IRQ
-				if ((AGB::bus.IO[0x208] & 1) && (CPSR & fI) == 0)
-				{
-					uint16_t IE = (AGB::bus.IO[0x201] << 8) | AGB::bus.IO[0x200];
-					uint16_t IF = (AGB::bus.IO[0x203] << 8) | AGB::bus.IO[0x202];
-
-					if ((IF & IE) & !pipeline_needs_flush && instr[0] && instr[1])
-					{
-						R14_irq = R[15] + ((CPSR & fT) ? 2 : 0);
-						SPSR_irq = CPSR;
-
-						CPSR |= fI;
-						CPSR &= ~fT;
-						CPSR &= ~SystemMode;
-						CPSR |= IRQMode;
-						R[15] = 0x0018;
-
-						ptr_R[8] = &R[8];
-						ptr_R[9] = &R[9];
-						ptr_R[10] = &R[10];
-						ptr_R[11] = &R[11];
-						ptr_R[12] = &R[12];
-						ptr_R[13] = &R13_irq;
-						ptr_R[14] = &R14_irq;
-						ptr_SPSR = &SPSR_irq;
-
-						pipeline_needs_flush = true;
-					}
-				}
-
-				if (pipeline_needs_flush)
-				{
-					// Flush pipeline
-					pipeline_needs_flush = false;
-					instr[0] = instr[1] = NULL;
-					instr_data[0] = instr_data[1] = 0;
-				}
-				else
-				{
-					instr_data[1] = instr_data[0];
-					instr_data[0] = (CPSR & fT) ? AGB::bus.read16(R[15]) : AGB::bus.read32(R[15]);
-					R[15] += (CPSR & fT) ? 2 : 4;
-
-					instr[1] = instr[0];
-					instr[0] = NULL;
-				}
-			}
+			ARM7TDMI();
+			void reset();
+			void step();
+			int run(int cycles);
+			void call_exception(uint8_t type);
 		};
 
 		struct PPU
 		{
 			uint32_t lcd[240*160];
-			uint16_t x_current;
+			uint16_t cycle;
+			uint8_t LY;
 
 			static inline struct OBJ
 			{
@@ -642,35 +436,10 @@ namespace Limeboy
 			PPU() { reset(); }
 
 			void draw_composite_scanline(int scanline);
-			void hBlank_start();
-			void hBlank_end();
-
-			inline void step()
-			{
-				if (x_current++ == 1006)
-					hBlank_start();
-				else if (x_current >= 1232)
-					hBlank_end();
-			}
-
-			void reset()
-			{
-				std::fill(lcd, lcd+(240*160), 0x000000FF);
-				std::fill(OBJ.buffer,OBJ.buffer+240,0x8000);
-
-				x_current = 0;
-
-				BG[0] = {0};
-				BG[1] = {0};
-				BG[2] = {0};
-				BG[3] = {0};
-
-				// Default size
-				BG[0].map_w = BG[0].map_h = 256;
-				BG[1].map_w = BG[1].map_h = 256;
-				BG[2].map_w = BG[2].map_h = 256;
-				BG[3].map_w = BG[3].map_h = 256;
-			}
+			void step();
+			void hblank_start();
+			void hblank_end();
+			void reset();
 		};
 
 		struct APU
@@ -801,42 +570,13 @@ namespace Limeboy
 				AGB::bus.IO[0x101 + (i << 2)] = t[i].counter >> 8;
 			}
 
-			inline void add(int cycles)
+			template <int id, int cycles>
+			inline void step()
 			{
-				if (t[0].active)
-				{
-					t[0].cycles += cycles;
-					while (t[0].cycles >= t[0].divisor) {
-						increment(0);
-						t[0].cycles -= t[0].divisor;
-					}
-				}
-
-				if (t[1].active && !t[1].countup_timing)
-				{
-					t[1].cycles += cycles;
-					while (t[1].cycles >= t[1].divisor) {
-						increment(1);
-						t[1].cycles -= t[1].divisor;
-					}
-				}
-
-				if (t[2].active && !t[2].countup_timing)
-				{
-					t[2].cycles += cycles;
-					while (t[2].cycles >= t[2].divisor) {
-						increment(2);
-						t[2].cycles -= t[2].divisor;
-					}
-				}
-
-				if (t[3].active && !t[3].countup_timing)
-				{
-					t[3].cycles += cycles;
-					while (t[3].cycles >= t[3].divisor) {
-						increment(3);
-						t[3].cycles -= t[3].divisor;
-					}
+				t[id].cycles += cycles;
+				while (t[id].cycles >= t[id].divisor) {
+					increment(id);
+					t[id].cycles -= t[id].divisor;
 				}
 			}
 		};
@@ -868,6 +608,19 @@ namespace Limeboy
 		uint32_t *get_video() { return ppu.lcd; }
 
 		AGB() { }
+
+		#ifdef AGB_USE_SCHEDULER
+		static inline struct Scheduler
+		{
+			enum {
+				Refresh = 0,
+				EnterHBlank,
+				ExitHBlank,
+				NumEvents
+			};
+			int cycles[3];
+		} scheduler;
+		#endif
 
 		void reset()
 		{
@@ -913,8 +666,11 @@ namespace Limeboy
 		{
 			cpu.step();
 			ppu.step();
+			if (timers.t[0].active) timers.step<0, 1>();
+			// if (timers.t[1].active && !timers.t[0].countup_timing) timers.step<1, 1>();
+			// if (timers.t[2].active && !timers.t[2].countup_timing) timers.step<2, 1>();
+			// if (timers.t[3].active && !timers.t[3].countup_timing) timers.step<3, 1>();
 			// apu.step();
-			timers.add(1);
 		}
 
 		void run_frame()
@@ -933,7 +689,8 @@ namespace Limeboy
 			if (pad.l) btns &= ~0x0200;
 			bus.IO[0x130] = btns & 0xFF;
 			bus.IO[0x131] = btns >> 8;
-			uint16_t btn_ctrl = (bus.IO[0x133] << 8) | bus.IO[0x132];
+
+			/*uint16_t btn_ctrl = (bus.IO[0x133] << 8) | bus.IO[0x132];
 			if (btn_ctrl & 0x8000)
 			{
 				if ((btn_ctrl & 0x03FF) == (~btns & 0x03FF))
@@ -943,10 +700,42 @@ namespace Limeboy
 			{
 				if (btn_ctrl & 0x03FF)
 					bus.IO[0x201] |= 0x10;
-			}
+			}*/
 
+			#ifdef AGB_USE_SCHEDULER
+			scheduler.cycles[Scheduler::Refresh] = 280896;
+			scheduler.cycles[Scheduler::EnterHBlank] = 1008;
+			scheduler.cycles[Scheduler::ExitHBlank] = 1232;
+
+			while (true)
+			{
+				int cycles = cpu.run(std::max(0, std::min({
+					scheduler.cycles[Scheduler::Refresh],
+					scheduler.cycles[Scheduler::EnterHBlank],
+					scheduler.cycles[Scheduler::ExitHBlank],
+				})));
+
+				scheduler.cycles[Scheduler::EnterHBlank] -= cycles;
+				if (scheduler.cycles[Scheduler::EnterHBlank] <= 0) {
+					scheduler.cycles[Scheduler::EnterHBlank] += 1232;
+					ppu.hblank_start();
+				}
+
+				scheduler.cycles[Scheduler::ExitHBlank] -= cycles;
+				if (scheduler.cycles[Scheduler::ExitHBlank] <= 0) {
+					scheduler.cycles[Scheduler::ExitHBlank] += 1232;
+					ppu.hblank_end();
+				}
+
+				scheduler.cycles[Scheduler::Refresh] -= cycles;
+				if (scheduler.cycles[Scheduler::Refresh] <= 0) {
+					break;
+				}
+			}
+			#else
 			for (int i = 0; i < 280896; i++)
 				step();
+			#endif
 		}
 
 		void load_file(uint32_t addr, const char* path)

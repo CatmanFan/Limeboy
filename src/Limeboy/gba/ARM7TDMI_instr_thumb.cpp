@@ -15,6 +15,12 @@
 								*ptr_R[N] = (V); \
 							}
 
+#define FLAG_N 0x80000000
+#define FLAG_Z 0x40000000
+#define FLAG_C 0x20000000
+#define FLAG_V 0x10000000
+#define FLAG_T 0x00000020
+
 #ifdef GBA_DEBUG
 #include <stdarg.h>
 static inline void CPU_LOG(const bool must_log, const uint32_t pc, const char* fmt, ...)
@@ -45,7 +51,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_bx(uint32_t opcode)
 		R[15] = addr & ~1;
 	}
 	else {
-		CPSR &= ~fT;
+		CPSR &= ~FLAG_T;
 		R[15] = addr & ~3;
 	}
 	pipeline_needs_flush = true;
@@ -58,20 +64,20 @@ void Limeboy::AGB::ARM7TDMI::thumb_bcc(uint32_t opcode)
 	bool cond = false;
 	switch (opcode >> 8 & 0xF)
 	{
-		case 0b0000: cond = CPSR & fZ; break;
-		case 0b0001: cond = !(CPSR & fZ); break;
-		case 0b0010: cond = CPSR & fC; break;
-		case 0b0011: cond = !(CPSR & fC); break;
-		case 0b0100: cond = CPSR & fN; break;
-		case 0b0101: cond = !(CPSR & fN); break;
-		case 0b0110: cond = CPSR & fV; break;
-		case 0b0111: cond = !(CPSR & fV); break;
-		case 0b1000: cond = (CPSR & fC) && !(CPSR & fZ); break;
-		case 0b1001: cond = !(CPSR & fC) || (CPSR & fZ); break;
-		case 0b1010: cond = (((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
-		case 0b1011: cond = !(((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
-		case 0b1100: cond = !(CPSR & fZ) && (((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
-		case 0b1101: cond = (CPSR & fZ)  || !(((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
+		case 0b0000: cond = CPSR & FLAG_Z; break;
+		case 0b0001: cond = !(CPSR & FLAG_Z); break;
+		case 0b0010: cond = CPSR & FLAG_C; break;
+		case 0b0011: cond = !(CPSR & FLAG_C); break;
+		case 0b0100: cond = CPSR & FLAG_N; break;
+		case 0b0101: cond = !(CPSR & FLAG_N); break;
+		case 0b0110: cond = CPSR & FLAG_V; break;
+		case 0b0111: cond = !(CPSR & FLAG_V); break;
+		case 0b1000: cond = (CPSR & FLAG_C) && !(CPSR & FLAG_Z); break;
+		case 0b1001: cond = !(CPSR & FLAG_C) || (CPSR & FLAG_Z); break;
+		case 0b1010: cond = (((CPSR & FLAG_N) && (CPSR & FLAG_V)) || (!(CPSR & FLAG_N) && !(CPSR & FLAG_V))); break;
+		case 0b1011: cond = !(((CPSR & FLAG_N) && (CPSR & FLAG_V)) || (!(CPSR & FLAG_N) && !(CPSR & FLAG_V))); break;
+		case 0b1100: cond = !(CPSR & FLAG_Z) && (((CPSR & FLAG_N) && (CPSR & FLAG_V)) || (!(CPSR & FLAG_N) && !(CPSR & FLAG_V))); break;
+		case 0b1101: cond = (CPSR & FLAG_Z)  || !(((CPSR & FLAG_N) && (CPSR & FLAG_V)) || (!(CPSR & FLAG_N) && !(CPSR & FLAG_V))); break;
 		case 0b1110: cond = true; break;
 	}
 
@@ -200,7 +206,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_lsl_lsr_asr(uint32_t opcode)
 			#endif
 
 			if (Offset5 > 0) {
-				CPSR_FLAG(fC, result & (1 << (32 - Offset5)));
+				CPSR_FLAG(FLAG_C, result & (1 << (32 - Offset5)));
 				result <<= Offset5;
 			}
 			break;
@@ -211,10 +217,10 @@ void Limeboy::AGB::ARM7TDMI::thumb_lsl_lsr_asr(uint32_t opcode)
 			#endif
 
 			if (Offset5 > 0) {
-				CPSR_FLAG(fC, result & (1 << (Offset5 - 1)));
+				CPSR_FLAG(FLAG_C, result & (1 << (Offset5 - 1)));
 				result >>= Offset5;
 			} else {
-				CPSR_FLAG(fC, result & 0x80000000);
+				CPSR_FLAG(FLAG_C, result & 0x80000000);
 				result = 0;
 			}
 			break;
@@ -225,17 +231,17 @@ void Limeboy::AGB::ARM7TDMI::thumb_lsl_lsr_asr(uint32_t opcode)
 			#endif
 
 			if (Offset5 > 0) {
-				CPSR_FLAG(fC, result & (1 << (Offset5 - 1)));
+				CPSR_FLAG(FLAG_C, result & (1 << (Offset5 - 1)));
 				result = (result >> Offset5) | -((result & 0x80000000) >> Offset5);
 			} else {
-				CPSR_FLAG(fC, result & 0x80000000);
+				CPSR_FLAG(FLAG_C, result & 0x80000000);
 				result = (result & 0x80000000) ? 0xFFFFFFFF : 0;
 			}
 			break;
 	}
 
-	CPSR_FLAG(fN, result & 0x80000000)
-	CPSR_FLAG(fZ, result == 0)
+	CPSR_FLAG(FLAG_N, result & 0x80000000)
+	CPSR_FLAG(FLAG_Z, result == 0)
 	R[Rd] = result;
 	cycles += S_CYCLE(1);
 }
@@ -254,8 +260,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_mov_cmp_add_sub(uint32_t opcode)
 			#endif
 
 			R[Rd] = value;
-			CPSR_FLAG(fN, R[Rd] & 0x80000000)
-			CPSR_FLAG(fZ, R[Rd] == 0)
+			CPSR_FLAG(FLAG_N, R[Rd] & 0x80000000)
+			CPSR_FLAG(FLAG_Z, R[Rd] == 0)
 			break;
 
 		case 1:
@@ -265,10 +271,10 @@ void Limeboy::AGB::ARM7TDMI::thumb_mov_cmp_add_sub(uint32_t opcode)
 			#endif
 			{
 				uint32_t result = R[Rd] - value;
-				CPSR_FLAG(fN, result & 0x80000000)
-				CPSR_FLAG(fZ, result == 0)
-				CPSR_FLAG(fC, R[Rd] >= value)
-				CPSR_FLAG(fV, (R[Rd] & 0x80000000) != (value & 0x80000000) && (R[Rd] & 0x80000000) != (result & 0x80000000))
+				CPSR_FLAG(FLAG_N, result & 0x80000000)
+				CPSR_FLAG(FLAG_Z, result == 0)
+				CPSR_FLAG(FLAG_C, R[Rd] >= value)
+				CPSR_FLAG(FLAG_V, (R[Rd] & 0x80000000) != (value & 0x80000000) && (R[Rd] & 0x80000000) != (result & 0x80000000))
 				if (op == 3)
 					R[Rd] = result;
 			}
@@ -280,10 +286,10 @@ void Limeboy::AGB::ARM7TDMI::thumb_mov_cmp_add_sub(uint32_t opcode)
 			#endif
 			{
 				uint32_t result = R[Rd] + value;
-				CPSR_FLAG(fN, result & 0x80000000)
-				CPSR_FLAG(fZ, result == 0)
-				CPSR_FLAG(fC, result < value)
-				CPSR_FLAG(fV, (R[Rd] & 0x80000000) == (value & 0x80000000) && (value & 0x80000000) != (result & 0x80000000))
+				CPSR_FLAG(FLAG_N, result & 0x80000000)
+				CPSR_FLAG(FLAG_Z, result == 0)
+				CPSR_FLAG(FLAG_C, result < value)
+				CPSR_FLAG(FLAG_V, (R[Rd] & 0x80000000) == (value & 0x80000000) && (value & 0x80000000) != (result & 0x80000000))
 				R[Rd] = result;
 			}
 			break;
@@ -437,8 +443,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_add_sub(uint32_t opcode)
 		#endif
 
 		uint32_t result = R[Rs] - operand;
-		CPSR_FLAG(fC, R[Rs] >= operand)
-		CPSR_FLAG(fV, (R[Rs] & 0x80000000) != (operand & 0x80000000) && (R[Rs] & 0x80000000) != (result & 0x80000000))
+		CPSR_FLAG(FLAG_C, R[Rs] >= operand)
+		CPSR_FLAG(FLAG_V, (R[Rs] & 0x80000000) != (operand & 0x80000000) && (R[Rs] & 0x80000000) != (result & 0x80000000))
 		R[Rd] = result;
 	}
 	else
@@ -448,13 +454,13 @@ void Limeboy::AGB::ARM7TDMI::thumb_add_sub(uint32_t opcode)
 		#endif
 
 		uint32_t result = R[Rs] + operand;
-		CPSR_FLAG(fC, result < operand)
-		CPSR_FLAG(fV, (R[Rs] & 0x80000000) == (operand & 0x80000000) && (operand & 0x80000000) != (result & 0x80000000))
+		CPSR_FLAG(FLAG_C, result < operand)
+		CPSR_FLAG(FLAG_V, (R[Rs] & 0x80000000) == (operand & 0x80000000) && (operand & 0x80000000) != (result & 0x80000000))
 		R[Rd] = result;
 	}
 
-	CPSR_FLAG(fN, R[Rd] & 0x80000000)
-	CPSR_FLAG(fZ, R[Rd] == 0)
+	CPSR_FLAG(FLAG_N, R[Rd] & 0x80000000)
+	CPSR_FLAG(FLAG_Z, R[Rd] == 0)
 	cycles += S_CYCLE(1);
 }
 
@@ -521,20 +527,14 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(uint32_t opcode)
 		address = *ptr_R[13];
 		address_end = *ptr_R[13] + 4 * (set_bits + R_bit);
 
-		#define RLIST_R(N)	if (Rlist[N]) { \
-								R[N] = AGB::bus.read32(address & ~3); /*// force-align*/\
-								address += 4; \
-								s_cycles++; \
-							}
-		RLIST_R(0)
-		RLIST_R(1)
-		RLIST_R(2)
-		RLIST_R(3)
-		RLIST_R(4)
-		RLIST_R(5)
-		RLIST_R(6)
-		RLIST_R(7)
-		#undef RLIST_R
+		for (int i = 0; i < 8; i++)
+		{
+			if (Rlist[i]) {
+				R[i] = AGB::bus.read32(address & ~3); // force-align
+				address += 4;
+				s_cycles++;
+			}
+		}
 
 		if (R_bit)
 		{
@@ -564,20 +564,14 @@ void Limeboy::AGB::ARM7TDMI::thumb_push_pop(uint32_t opcode)
 		address = *ptr_R[13] - 4 * (set_bits + R_bit);
 		address_end = *ptr_R[13] - 4;
 
-		#define RLIST_R(N)	if (Rlist[N]) { \
-								AGB::bus.write32(address & ~3, R[N]); /*// force-align*/\
-								address += 4; \
-								s_cycles++; \
-							}
-		RLIST_R(0)
-		RLIST_R(1)
-		RLIST_R(2)
-		RLIST_R(3)
-		RLIST_R(4)
-		RLIST_R(5)
-		RLIST_R(6)
-		RLIST_R(7)
-		#undef RLIST_R
+		for (int i = 0; i < 8; i++)
+		{
+			if (Rlist[i]) {
+				AGB::bus.write32(address & ~3, R[i]); // force-align
+				address += 4;
+				s_cycles++;
+			}
+		}
 
 		if (R_bit)
 		{
@@ -637,8 +631,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(uint32_t opcode)
 
 			result = R[Rd] & R[Rs];
 
-			CPSR_FLAG(fN, result & 0x80000000)
-			CPSR_FLAG(fZ, result == 0)
+			CPSR_FLAG(FLAG_N, result & 0x80000000)
+			CPSR_FLAG(FLAG_Z, result == 0)
 			if (op != 0b1000) R[Rd] = result;
 			break;
 
@@ -649,8 +643,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(uint32_t opcode)
 
 			result = R[Rd] ^ R[Rs];
 
-			CPSR_FLAG(fN, result & 0x80000000)
-			CPSR_FLAG(fZ, result == 0)
+			CPSR_FLAG(FLAG_N, result & 0x80000000)
+			CPSR_FLAG(FLAG_Z, result == 0)
 			R[Rd] = result;
 			break;
 
@@ -664,22 +658,22 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(uint32_t opcode)
 
 			if (shift > 32)
 			{
-				CPSR &= ~fC;
+				CPSR &= ~FLAG_C;
 				R[Rd] = 0;
 			}
 			else if (shift == 32)
 			{
-				CPSR_FLAG(fC, R[Rd] & 1)
+				CPSR_FLAG(FLAG_C, R[Rd] & 1)
 				R[Rd] = 0;
 			}
 			else if (shift > 0)
 			{
-				CPSR_FLAG(fC, R[Rd] & (1 << (32 - shift)))
+				CPSR_FLAG(FLAG_C, R[Rd] & (1 << (32 - shift)))
 				R[Rd] = R[Rd] << shift;
 			}
 
-			CPSR_FLAG(fN, R[Rd] & 0x80000000)
-			CPSR_FLAG(fZ, R[Rd] == 0)
+			CPSR_FLAG(FLAG_N, R[Rd] & 0x80000000)
+			CPSR_FLAG(FLAG_Z, R[Rd] == 0)
 			cycles += I_CYCLE(1);
 			break;
 		}
@@ -694,22 +688,22 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(uint32_t opcode)
 
 			if (shift > 32)
 			{
-				CPSR &= ~fC;
+				CPSR &= ~FLAG_C;
 				R[Rd] = 0;
 			}
 			else if (shift == 32)
 			{
-				CPSR_FLAG(fC, R[Rd] & 0x80000000)
+				CPSR_FLAG(FLAG_C, R[Rd] & 0x80000000)
 				R[Rd] = 0;
 			}
 			else if (shift > 0)
 			{
-				CPSR_FLAG(fC, R[Rd] & (1 << (shift - 1)))
+				CPSR_FLAG(FLAG_C, R[Rd] & (1 << (shift - 1)))
 				R[Rd] = R[Rd] >> shift;
 			}
 
-			CPSR_FLAG(fN, R[Rd] & 0x80000000)
-			CPSR_FLAG(fZ, R[Rd] == 0)
+			CPSR_FLAG(FLAG_N, R[Rd] & 0x80000000)
+			CPSR_FLAG(FLAG_Z, R[Rd] == 0)
 			cycles += I_CYCLE(1);
 			break;
 		}
@@ -725,16 +719,16 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(uint32_t opcode)
 			if (shift >= 32)
 			{
 				R[Rd] = (R[Rd] & 0x80000000) ? 0xFFFFFFFF : 0;
-				CPSR_FLAG(fC, R[Rd] & 0x80000000)
+				CPSR_FLAG(FLAG_C, R[Rd] & 0x80000000)
 			}
 			else if (shift > 0)
 			{
-				CPSR_FLAG(fC, R[Rd] & (1 << (shift - 1)))
+				CPSR_FLAG(FLAG_C, R[Rd] & (1 << (shift - 1)))
 				R[Rd] = (R[Rd] >> shift) | -((R[Rd] & 0x80000000) >> shift);
 			}
 
-			CPSR_FLAG(fN, R[Rd] & 0x80000000)
-			CPSR_FLAG(fZ, R[Rd] == 0)
+			CPSR_FLAG(FLAG_N, R[Rd] & 0x80000000)
+			CPSR_FLAG(FLAG_Z, R[Rd] == 0)
 			cycles += I_CYCLE(1);
 			break;
 		}
@@ -753,18 +747,18 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(uint32_t opcode)
 			}
 			else if (shift == 0)
 			{
-				CPSR_FLAG(fC, R[Rd] & 0x80000000)
+				CPSR_FLAG(FLAG_C, R[Rd] & 0x80000000)
 			}
 			else
 			{
 				for (uint8_t i = 0; i < shift; i++) {
-					CPSR_FLAG(fC, R[Rd] & 1)
+					CPSR_FLAG(FLAG_C, R[Rd] & 1)
 					R[Rd] = (R[Rd] >> 1) | ((R[Rd] & 1) << 31);
 				}
 			}
 
-			CPSR_FLAG(fN, R[Rd] & 0x80000000)
-			CPSR_FLAG(fZ, R[Rd] == 0)
+			CPSR_FLAG(FLAG_N, R[Rd] & 0x80000000)
+			CPSR_FLAG(FLAG_Z, R[Rd] == 0)
 			cycles += I_CYCLE(1);
 			break;
 		}
@@ -778,13 +772,13 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(uint32_t opcode)
 
 			size_t operand = R[Rs];
 			if (op == 0b0101)
-				operand += (bool)(CPSR & fC);
+				operand += (bool)(CPSR & FLAG_C);
 			result = R[Rd] + operand;
 
-			CPSR_FLAG(fN, result & 0x80000000)
-			CPSR_FLAG(fZ, result == 0)
-			CPSR_FLAG(fC, result < operand)
-			CPSR_FLAG(fV, (R[Rd] & 0x80000000) == (operand & 0x80000000) && (operand & 0x80000000) != (result & 0x80000000))
+			CPSR_FLAG(FLAG_N, result & 0x80000000)
+			CPSR_FLAG(FLAG_Z, result == 0)
+			CPSR_FLAG(FLAG_C, result < operand)
+			CPSR_FLAG(FLAG_V, (R[Rd] & 0x80000000) == (operand & 0x80000000) && (operand & 0x80000000) != (result & 0x80000000))
 			if (op != 0b1011) R[Rd] = result;
 			break;
 		}
@@ -799,12 +793,12 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(uint32_t opcode)
 			uint32_t operand = R[Rs];
 			result = R[Rd] - operand;
 			if (op == 0b0110)
-				result -= !(CPSR & fC);
+				result -= !(CPSR & FLAG_C);
 
-			CPSR_FLAG(fN, result & 0x80000000)
-			CPSR_FLAG(fZ, result == 0)
-			CPSR_FLAG(fC, R[Rd] >= operand)
-			CPSR_FLAG(fV, (R[Rd] & 0x80000000) != (operand & 0x80000000) && (R[Rd] & 0x80000000) != (result & 0x80000000))
+			CPSR_FLAG(FLAG_N, result & 0x80000000)
+			CPSR_FLAG(FLAG_Z, result == 0)
+			CPSR_FLAG(FLAG_C, R[Rd] >= operand)
+			CPSR_FLAG(FLAG_V, (R[Rd] & 0x80000000) != (operand & 0x80000000) && (R[Rd] & 0x80000000) != (result & 0x80000000))
 			if (op != 0b1010) R[Rd] = result;
 			break;
 		}
@@ -815,10 +809,10 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(uint32_t opcode)
 			#endif
 
 			result = 0 - R[Rs];
-			CPSR_FLAG(fN, result & 0x80000000)
-			CPSR_FLAG(fZ, result == 0)
-			CPSR_FLAG(fC, R[Rd] >= R[Rs])
-			CPSR_FLAG(fV, (R[Rd] & 0x80000000) != (R[Rs] & 0x80000000) && (R[Rd] & 0x80000000) != (result & 0x80000000))
+			CPSR_FLAG(FLAG_N, result & 0x80000000)
+			CPSR_FLAG(FLAG_Z, result == 0)
+			CPSR_FLAG(FLAG_C, R[Rd] >= R[Rs])
+			CPSR_FLAG(FLAG_V, (R[Rd] & 0x80000000) != (R[Rs] & 0x80000000) && (R[Rd] & 0x80000000) != (result & 0x80000000))
 			R[Rd] = result;
 			break;
 
@@ -829,8 +823,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(uint32_t opcode)
 
 			result = R[Rd] | R[Rs];
 
-			CPSR_FLAG(fN, result & 0x80000000)
-			CPSR_FLAG(fZ, result == 0)
+			CPSR_FLAG(FLAG_N, result & 0x80000000)
+			CPSR_FLAG(FLAG_Z, result == 0)
 			R[Rd] = result;
 			break;
 
@@ -841,8 +835,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(uint32_t opcode)
 
 			result = R[Rd] * R[Rs];
 
-			CPSR_FLAG(fN, result & 0x80000000)
-			CPSR_FLAG(fZ, result == 0)
+			CPSR_FLAG(FLAG_N, result & 0x80000000)
+			CPSR_FLAG(FLAG_Z, result == 0)
 			R[Rd] = result;
 
 			cycles += I_CYCLE(1);
@@ -861,8 +855,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(uint32_t opcode)
 
 			result = R[Rd] & (~R[Rs]);
 
-			CPSR_FLAG(fN, result & 0x80000000)
-			CPSR_FLAG(fZ, result == 0)
+			CPSR_FLAG(FLAG_N, result & 0x80000000)
+			CPSR_FLAG(FLAG_Z, result == 0)
 			R[Rd] = result;
 			break;
 
@@ -873,8 +867,8 @@ void Limeboy::AGB::ARM7TDMI::thumb_data_proc(uint32_t opcode)
 
 			result = ~R[Rs];
 
-			CPSR_FLAG(fN, result & 0x80000000)
-			CPSR_FLAG(fZ, result == 0)
+			CPSR_FLAG(FLAG_N, result & 0x80000000)
+			CPSR_FLAG(FLAG_Z, result == 0)
 			R[Rd] = result;
 			break;
 	}
@@ -945,20 +939,14 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldm_stm(uint32_t opcode)
 
 		if (set_bits > 0)
 		{
-			#define RLIST_R(N)	if (Rlist[N]) { \
-									R[N] = AGB::bus.read32(address & ~3); /*// force-align*/\
-									address += 4; \
-									s_cycles++; \
-								}
-			RLIST_R(0)
-			RLIST_R(1)
-			RLIST_R(2)
-			RLIST_R(3)
-			RLIST_R(4)
-			RLIST_R(5)
-			RLIST_R(6)
-			RLIST_R(7)
-			#undef RLIST_R
+			for (int i = 0; i < 8; i++)
+			{
+				if (Rlist[i]) {
+					R[i] = AGB::bus.read32(address & ~3); // force-align
+					address += 4;
+					s_cycles++;
+				}
+			}
 
 			if ((R[Rb] + (set_bits * 4) - 4) != address - 4)
 			{
@@ -986,28 +974,22 @@ void Limeboy::AGB::ARM7TDMI::thumb_ldm_stm(uint32_t opcode)
 		bool Rlist_first = true;
 		if (set_bits > 0)
 		{
-			#define RLIST_R(N)	if (Rlist[N]) { \
-									uint32_t reg_data; \
-									if (N == Rb) \
-										reg_data = Rlist_first ? R[Rb] : R[Rb] + (set_bits * 4); \
-									else \
-										reg_data = R[N]; \
-									\
-									AGB::bus.write32(address & ~3, reg_data); /*// force-align*/ \
-									address += 4; \
-									\
-									Rlist_first = false; \
-									s_cycles++; \
-								}
-			RLIST_R(0)
-			RLIST_R(1)
-			RLIST_R(2)
-			RLIST_R(3)
-			RLIST_R(4)
-			RLIST_R(5)
-			RLIST_R(6)
-			RLIST_R(7)
-			#undef RLIST_R
+			for (int i = 0; i < 8; i++)
+			{
+				if (Rlist[i]) {
+					uint32_t reg_data;
+					if (i == Rb)
+						reg_data = Rlist_first ? R[Rb] : R[Rb] + (set_bits * 4);
+					else
+						reg_data = R[i];
+
+					AGB::bus.write32(address & ~3, reg_data); // force-align
+					address += 4;
+
+					Rlist_first = false;
+					s_cycles++;
+				}
+			}
 
 			if ((R[Rb] + (set_bits * 4) - 4) != address - 4)
 			{
@@ -1061,10 +1043,10 @@ void Limeboy::AGB::ARM7TDMI::thumb_add_cmp_mov_hi(uint32_t opcode)
 			uint32_t operand2 = *ptr_R[Rs];
 			uint32_t result = operand1 - operand2;
 
-			CPSR_FLAG(fN, result & 0x80000000)
-			CPSR_FLAG(fZ, result == 0)
-			CPSR_FLAG(fC, operand1 >= operand2)
-			CPSR_FLAG(fV, (operand1 & 0x80000000) != (operand2 & 0x80000000) && (operand1 & 0x80000000) != (result & 0x80000000))
+			CPSR_FLAG(FLAG_N, result & 0x80000000)
+			CPSR_FLAG(FLAG_Z, result == 0)
+			CPSR_FLAG(FLAG_C, operand1 >= operand2)
+			CPSR_FLAG(FLAG_V, (operand1 & 0x80000000) != (operand2 & 0x80000000) && (operand1 & 0x80000000) != (result & 0x80000000))
 
 			cycles += S_CYCLE(1);
 			break;
@@ -1088,7 +1070,7 @@ void Limeboy::AGB::ARM7TDMI::thumb_add_cmp_mov_hi(uint32_t opcode)
 
 			uint32_t value = *ptr_R[Rs];
 			if (!(value & 1))
-				CPSR &= ~fT;
+				CPSR &= ~FLAG_T;
 			R[15] = value & 0xFFFFFFFE;
 			pipeline_needs_flush = true;
 
