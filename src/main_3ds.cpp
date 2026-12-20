@@ -12,7 +12,7 @@
 #include "Limeboy/Limeboy.hpp"
 
 #define AGB_MODE
-#define ENABLE_FPS
+// #define ENABLE_FPS
 
 #ifdef ENABLE_FPS
 class FPS
@@ -234,8 +234,8 @@ int main(int argc, char* argv[])
 
 		#ifdef AGB_MODE
 
-			if (kDown & KEY_ZL)
-				gba.reset();
+			// if (kDown & KEY_ZL) gba.draw_frame = !gba.draw_frame;
+			if (kDown & KEY_Y) gba.reset();
 
 			gba.pad.a = kHeld & KEY_A;
 			gba.pad.b = kHeld & KEY_B;
@@ -248,11 +248,11 @@ int main(int argc, char* argv[])
 			gba.pad.l = kHeld & KEY_L;
 			gba.pad.r = kHeld & KEY_R;
 			gba.run_frame();
+			gba.draw_frame = !gba.draw_frame;
 
 		#else // DMG/CGB_MODE
 
-			if (kDown & KEY_ZL)
-				gameboy.reset();
+			if (kDown & KEY_ZL) gameboy.reset();
 
 			gameboy.b_a			= kHeld & KEY_A;
 			gameboy.b_b			= kHeld & KEY_B;

@@ -115,10 +115,10 @@ static FPSLimiter fpsLimiter;
 
 			m_frames++;
 			m_elapsedTime = std::chrono::high_resolution_clock::now().time_since_epoch().count() - m_startTime;
-			if (m_elapsedTime >= 250000000)
+			if (m_elapsedTime >= 1000000000)
 			{
 				char title[64];
-				sprintf(title, "Limeboy (%lld FPS)", m_frames*4);
+				sprintf(title, "Limeboy (%lld FPS)", m_frames);
 				SDL_SetWindowTitle(this->window, title);
 
 				m_startTime = std::chrono::high_resolution_clock::now().time_since_epoch().count();

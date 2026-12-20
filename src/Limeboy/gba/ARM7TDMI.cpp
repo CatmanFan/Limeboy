@@ -100,7 +100,7 @@ void Limeboy::AGB::ARM7TDMI::step()
 		if (instr[0])
 		{
 			if (CPSR & fT)
-				(this->*lut[instr[0]])(instr_data[1]);
+				(this->*instructions[instr[0]].func)(instr_data[1]);
 			else
 			{
 				bool ARM_COND = false;
@@ -124,7 +124,7 @@ void Limeboy::AGB::ARM7TDMI::step()
 				}
 
 				if (ARM_COND)
-					(this->*lut[instr[0]])(instr_data[1]);
+					(this->*instructions[instr[0]].func)(instr_data[1]);
 				else
 					cycles++;
 			}
@@ -183,50 +183,42 @@ void Limeboy::AGB::ARM7TDMI::step()
 
 int Limeboy::AGB::ARM7TDMI::run(int cycles)
 {
-	int executed = cycles;
+	int executed = 0;
 	do {
 		// Execute the three stages of the pipeline
 		{
 			instr[0] = (CPSR & fT) ? thumbLut[instr_data[1] >> 8 & 0xFF]
 								   : armLut[(instr_data[1] >> 4 & 0b1111) | (instr_data[1] >> 16 & 0b111111110000)];
 
-			if (instr[0])
-			{
-				if (CPSR & fT)
-					(this->*lut[instr[0]])(instr_data[1]);
-				else
-				{
-					bool ARM_COND = false;
-					switch (instr_data[1] >> 28)
-					{
-						case 0b0000: ARM_COND = CPSR & fZ; break;
-						case 0b0001: ARM_COND = !(CPSR & fZ); break;
-						case 0b0010: ARM_COND = CPSR & fC; break;
-						case 0b0011: ARM_COND = !(CPSR & fC); break;
-						case 0b0100: ARM_COND = CPSR & fN; break;
-						case 0b0101: ARM_COND = !(CPSR & fN); break;
-						case 0b0110: ARM_COND = CPSR & fV; break;
-						case 0b0111: ARM_COND = !(CPSR & fV); break;
-						case 0b1000: ARM_COND = (CPSR & fC) && !(CPSR & fZ); break;
-						case 0b1001: ARM_COND = !(CPSR & fC) || (CPSR & fZ); break;
-						case 0b1010: ARM_COND = (((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
-						case 0b1011: ARM_COND = !(((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
-						case 0b1100: ARM_COND = !(CPSR & fZ) && (((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
-						case 0b1101: ARM_COND = (CPSR & fZ)  || !(((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
-						case 0b1110: ARM_COND = true; break;
-					}
-
-					if (ARM_COND)
-						(this->*lut[instr[0]])(instr_data[1]);
-					else
-						this->cycles++;
-				}
-			}
+			if (CPSR & fT)
+				executed += instr[0] ? (this->*instructions[instr[0]].func)(instr_data[1]) + this->instructions[instr[0]].cycles : this->instructions[0].cycles;
 			else
-				this->cycles++;
+			{
+				bool ARM_COND = false;
+				switch (instr_data[1] >> 28)
+				{
+					case 0b0000: ARM_COND = CPSR & fZ; break;
+					case 0b0001: ARM_COND = !(CPSR & fZ); break;
+					case 0b0010: ARM_COND = CPSR & fC; break;
+					case 0b0011: ARM_COND = !(CPSR & fC); break;
+					case 0b0100: ARM_COND = CPSR & fN; break;
+					case 0b0101: ARM_COND = !(CPSR & fN); break;
+					case 0b0110: ARM_COND = CPSR & fV; break;
+					case 0b0111: ARM_COND = !(CPSR & fV); break;
+					case 0b1000: ARM_COND = (CPSR & fC) && !(CPSR & fZ); break;
+					case 0b1001: ARM_COND = !(CPSR & fC) || (CPSR & fZ); break;
+					case 0b1010: ARM_COND = (((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
+					case 0b1011: ARM_COND = !(((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
+					case 0b1100: ARM_COND = !(CPSR & fZ) && (((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
+					case 0b1101: ARM_COND = (CPSR & fZ)  || !(((CPSR & fN) && (CPSR & fV)) || (!(CPSR & fN) && !(CPSR & fV))); break;
+					case 0b1110: ARM_COND = true; break;
+				}
 
-			executed -= this->cycles;
-			this->cycles = 0;
+				if (ARM_COND)
+					executed += instr[0] ? (this->*instructions[instr[0]].func)(instr_data[1]) + this->instructions[instr[0]].cycles : this->instructions[0].cycles;
+				else
+					executed++;
+			}
 		}
 
 		// Service IRQ
@@ -275,9 +267,9 @@ int Limeboy::AGB::ARM7TDMI::run(int cycles)
 			instr[1] = instr[0];
 			instr[0] = 0;
 		}
-	} while (executed > 0);
+	} while (executed < cycles);
 
-	return cycles - executed;
+	return executed;
 }
 
 void Limeboy::AGB::ARM7TDMI::call_exception(uint8_t type)

@@ -131,39 +131,39 @@ namespace Limeboy
 				ExceptionFIQ
 			};
 
-			void arm_bx(uint32_t opcode);
-			void arm_b_bl(uint32_t opcode);
-			void arm_mul_mla(uint32_t opcode);
-			void arm_mull_mlal(uint32_t opcode);
-			void arm_swp(uint32_t opcode);
-			void arm_ldr_str(uint32_t opcode);
-			void arm_data_proc(uint32_t opcode);
-			void arm_mrs(uint32_t opcode);
-			void arm_msr(uint32_t opcode);
-			void arm_swi(uint32_t opcode);
-			void arm_ldrh_strh_ldrsb_ldrsh(uint32_t opcode);
-			void arm_ldm_stm(uint32_t opcode);
+			int arm_bx(uint32_t opcode);
+			int arm_b_bl(uint32_t opcode);
+			int arm_mul_mla(uint32_t opcode);
+			int arm_mull_mlal(uint32_t opcode);
+			int arm_swp(uint32_t opcode);
+			int arm_ldr_str(uint32_t opcode);
+			int arm_data_proc(uint32_t opcode);
+			int arm_mrs(uint32_t opcode);
+			int arm_msr(uint32_t opcode);
+			int arm_swi(uint32_t opcode);
+			int arm_ldrh_strh_ldrsb_ldrsh(uint32_t opcode);
+			int arm_ldm_stm(uint32_t opcode);
 
-			void thumb_bx(uint32_t opcode);
-			void thumb_bcc(uint32_t opcode);
-			void thumb_b(uint32_t opcode);
-			void thumb_bl_blx(uint32_t opcode);
-			void thumb_swi(uint32_t opcode);
-			void thumb_ldr_relpc(uint32_t opcode);
-			void thumb_lsl_lsr_asr(uint32_t opcode);
-			void thumb_mov_cmp_add_sub(uint32_t opcode);
-			void thumb_ldr_str_reg(uint32_t opcode);
-			void thumb_ldr_str_imm(uint32_t opcode);
-			void thumb_add_sub(uint32_t opcode);
-			void thumb_push_pop(uint32_t opcode);
-			void thumb_add_sub_sp(uint32_t opcode);
-			void thumb_data_proc(uint32_t opcode);
-			void thumb_ldm_stm(uint32_t opcode);
-			void thumb_add_cmp_mov_hi(uint32_t opcode);
-			void thumb_ldr_str_sp(uint32_t opcode);
-			void thumb_add_sp_or_pc(uint32_t opcode);
-			void thumb_ldrh_strh_ldrsh_ldrsb_reg(uint32_t opcode);
-			void thumb_ldrh_strh_imm(uint32_t opcode);
+			int thumb_bx(uint32_t opcode);
+			int thumb_bcc(uint32_t opcode);
+			int thumb_b(uint32_t opcode);
+			int thumb_bl_blx(uint32_t opcode);
+			int thumb_swi(uint32_t opcode);
+			int thumb_ldr_relpc(uint32_t opcode);
+			int thumb_lsl_lsr_asr(uint32_t opcode);
+			int thumb_mov_cmp_add_sub(uint32_t opcode);
+			int thumb_ldr_str_reg(uint32_t opcode);
+			int thumb_ldr_str_imm(uint32_t opcode);
+			int thumb_add_sub(uint32_t opcode);
+			int thumb_push_pop(uint32_t opcode);
+			int thumb_add_sub_sp(uint32_t opcode);
+			int thumb_data_proc(uint32_t opcode);
+			int thumb_ldm_stm(uint32_t opcode);
+			int thumb_add_cmp_mov_hi(uint32_t opcode);
+			int thumb_ldr_str_sp(uint32_t opcode);
+			int thumb_add_sp_or_pc(uint32_t opcode);
+			int thumb_ldrh_strh_ldrsh_ldrsb_reg(uint32_t opcode);
+			int thumb_ldrh_strh_imm(uint32_t opcode);
 
 			uint32_t R[16], CPSR;
 
@@ -275,41 +275,47 @@ namespace Limeboy
 				}
 			}
 
-			void (Limeboy::AGB::ARM7TDMI::*lut[33])(uint32_t) =
+			struct A7TDMI_Instr
 			{
-				NULL,
-				&Limeboy::AGB::ARM7TDMI::arm_bx,
-				&Limeboy::AGB::ARM7TDMI::arm_b_bl,
-				&Limeboy::AGB::ARM7TDMI::arm_mul_mla,
-				&Limeboy::AGB::ARM7TDMI::arm_mull_mlal,
-				&Limeboy::AGB::ARM7TDMI::arm_swp,
-				&Limeboy::AGB::ARM7TDMI::arm_ldr_str,
-				&Limeboy::AGB::ARM7TDMI::arm_data_proc,
-				&Limeboy::AGB::ARM7TDMI::arm_mrs,
-				&Limeboy::AGB::ARM7TDMI::arm_msr,
-				&Limeboy::AGB::ARM7TDMI::arm_swi,
-				&Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh,
-				&Limeboy::AGB::ARM7TDMI::arm_ldm_stm,
-				&Limeboy::AGB::ARM7TDMI::thumb_bx,
-				&Limeboy::AGB::ARM7TDMI::thumb_bcc,
-				&Limeboy::AGB::ARM7TDMI::thumb_b,
-				&Limeboy::AGB::ARM7TDMI::thumb_bl_blx,
-				&Limeboy::AGB::ARM7TDMI::thumb_swi,
-				&Limeboy::AGB::ARM7TDMI::thumb_ldr_relpc,
-				&Limeboy::AGB::ARM7TDMI::thumb_lsl_lsr_asr,
-				&Limeboy::AGB::ARM7TDMI::thumb_mov_cmp_add_sub,
-				&Limeboy::AGB::ARM7TDMI::thumb_ldr_str_reg,
-				&Limeboy::AGB::ARM7TDMI::thumb_ldr_str_imm,
-				&Limeboy::AGB::ARM7TDMI::thumb_add_sub,
-				&Limeboy::AGB::ARM7TDMI::thumb_push_pop,
-				&Limeboy::AGB::ARM7TDMI::thumb_add_sub_sp,
-				&Limeboy::AGB::ARM7TDMI::thumb_data_proc,
-				&Limeboy::AGB::ARM7TDMI::thumb_ldm_stm,
-				&Limeboy::AGB::ARM7TDMI::thumb_add_cmp_mov_hi,
-				&Limeboy::AGB::ARM7TDMI::thumb_ldr_str_sp,
-				&Limeboy::AGB::ARM7TDMI::thumb_add_sp_or_pc,
-				&Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_ldrsh_ldrsb_reg,
-				&Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_imm
+				int (Limeboy::AGB::ARM7TDMI::*func)(uint32_t);
+				int cycles; // number of static cycles
+			};
+
+			struct A7TDMI_Instr instructions[33]
+			{
+				{ NULL, 1 },
+				{ &Limeboy::AGB::ARM7TDMI::arm_bx, 3 },
+				{ &Limeboy::AGB::ARM7TDMI::arm_b_bl, 3 },
+				{ &Limeboy::AGB::ARM7TDMI::arm_mul_mla, 1 },
+				{ &Limeboy::AGB::ARM7TDMI::arm_mull_mlal, 1 },
+				{ &Limeboy::AGB::ARM7TDMI::arm_swp, 4 },
+				{ &Limeboy::AGB::ARM7TDMI::arm_ldr_str, 2 },
+				{ &Limeboy::AGB::ARM7TDMI::arm_data_proc, 1 },
+				{ &Limeboy::AGB::ARM7TDMI::arm_mrs, 1 },
+				{ &Limeboy::AGB::ARM7TDMI::arm_msr, 1 },
+				{ &Limeboy::AGB::ARM7TDMI::arm_swi, 3 },
+				{ &Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh, 2 },
+				{ &Limeboy::AGB::ARM7TDMI::arm_ldm_stm, 1 },
+				{ &Limeboy::AGB::ARM7TDMI::thumb_bx, 3 },
+				{ &Limeboy::AGB::ARM7TDMI::thumb_bcc, 1 },
+				{ &Limeboy::AGB::ARM7TDMI::thumb_b, 3 },
+				{ &Limeboy::AGB::ARM7TDMI::thumb_bl_blx, 4 },
+				{ &Limeboy::AGB::ARM7TDMI::thumb_swi, 3 },
+				{ &Limeboy::AGB::ARM7TDMI::thumb_ldr_relpc, 3 },
+				{ &Limeboy::AGB::ARM7TDMI::thumb_lsl_lsr_asr, 1 },
+				{ &Limeboy::AGB::ARM7TDMI::thumb_mov_cmp_add_sub, 1 },
+				{ &Limeboy::AGB::ARM7TDMI::thumb_ldr_str_reg, 2 },
+				{ &Limeboy::AGB::ARM7TDMI::thumb_ldr_str_imm, 2 },
+				{ &Limeboy::AGB::ARM7TDMI::thumb_add_sub, 1 },
+				{ &Limeboy::AGB::ARM7TDMI::thumb_push_pop, 2 },
+				{ &Limeboy::AGB::ARM7TDMI::thumb_add_sub_sp, 1 },
+				{ &Limeboy::AGB::ARM7TDMI::thumb_data_proc, 1 },
+				{ &Limeboy::AGB::ARM7TDMI::thumb_ldm_stm, 2 },
+				{ &Limeboy::AGB::ARM7TDMI::thumb_add_cmp_mov_hi, 1 },
+				{ &Limeboy::AGB::ARM7TDMI::thumb_ldr_str_sp, 2 },
+				{ &Limeboy::AGB::ARM7TDMI::thumb_add_sp_or_pc, 1 },
+				{ &Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_ldrsh_ldrsb_reg, 2 },
+				{ &Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_imm, 2 }
 			};
 			uint8_t armLut[4096];
 			uint8_t thumbLut[256];
