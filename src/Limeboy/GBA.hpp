@@ -287,8 +287,7 @@ namespace Limeboy
 		struct PPU
 		{
 			uint32_t lcd[240*160];
-			uint16_t cycle;
-			uint8_t LY;
+			int LY;
 
 			static inline struct OBJ
 			{
@@ -313,13 +312,13 @@ namespace Limeboy
 					int w;
 					int h;
 
-					uint16_t tileNum;
-					uint8_t matrixNum;
-					uint8_t palBank;
+					int tileNum;
+					int matrixNum;
+					int palBank;
 
-					uint8_t type;
-					uint8_t visibility;
-					uint8_t priority;
+					int type;
+					int visibility;
+					int priority;
 
 					bool mosaic;
 					bool h_flip;
@@ -350,14 +349,14 @@ namespace Limeboy
 					int16_t PD;
 				} affine;
 
-				uint16_t offset_x;
-				uint16_t offset_y;
+				int offset_x;
+				int offset_y;
 
 				int map_w;
 				int map_h;
-				uint8_t map_block;
-				uint8_t tile_block;
-				uint8_t priority;
+				int map_block;
+				int tile_block;
+				int priority;
 
 				bool visible;
 				bool is_8bpp:2;
@@ -399,7 +398,6 @@ namespace Limeboy
 			PPU() { reset(); }
 
 			void draw_composite_scanline(int scanline);
-			void step();
 			void hblank_start();
 			void hblank_end();
 			void reset();
@@ -414,11 +412,11 @@ namespace Limeboy
 
 			struct
 			{
+				int timer;
+				int cycles;
 				bool doubleVolume;
 				bool leftSound;
 				bool rightSound;
-				uint8_t timer;
-				int cycles;
 			} Ch_DMA[2];
 
 			APU();
@@ -446,16 +444,16 @@ namespace Limeboy
 			static inline struct
 			{
 				uint32_t source_addr;
-				uint8_t source_adj;
+				int source_adj;
 				uint32_t dest_addr;
-				uint8_t dest_adj;
+				int dest_adj;
 
 				bool enabled;
 				bool repeat:2;
 				bool use_irq:2;
-				uint8_t timing_mode;
+				int timing_mode;
 
-				uint16_t chunk_size;
+				int chunk_size;
 				bool chunk_32bit:2;
 
 				bool game_pak:2;
@@ -628,8 +626,8 @@ namespace Limeboy
 		void step()
 		{
 			cpu.step();
-			ppu.step();
-			if (timers.t[0].active) timers.step<0, 1>();
+			// ppu.step();
+			// if (timers.t[0].active) timers.step<0, 1>();
 			// if (timers.t[1].active && !timers.t[0].countup_timing) timers.step<1, 1>();
 			// if (timers.t[2].active && !timers.t[2].countup_timing) timers.step<2, 1>();
 			// if (timers.t[3].active && !timers.t[3].countup_timing) timers.step<3, 1>();

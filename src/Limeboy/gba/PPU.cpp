@@ -26,18 +26,17 @@ void Limeboy::AGB::PPU::OBJ::draw_scanline(int scanline)
 	if (!visible)
 		return;
 
-	uint8_t mosaicX = (IO_MOSAIC_H & 0xF) + 1;
-	uint8_t mosaicY = (IO_MOSAIC_H >> 4) + 1;
+	int mosaicX = (IO_MOSAIC_H & 0xF) + 1;
+	int mosaicY = (IO_MOSAIC_H >> 4) + 1;
 
 	// int cycleCost = (IO_DISPCNT_L & 0x20) ? 954 : 1210;
-	for (uint8_t objReal = 0; objReal < 128; objReal++)
+	for (int obj = 127; obj >= 0; obj--)
 	{
+		int adjY = attr[obj].mosaic && mosaicY > 1 ? scanline - (scanline % mosaicY) : scanline;
 		int Y;
 		int dy;
 		int16_t PA, PB, PC, PD;
 		bool isAffine = false;
-		uint8_t obj = ~objReal & 127;
-		int adjY = attr[obj].mosaic && mosaicY > 1 ? scanline - (scanline % mosaicY) : scanline;
 
 		switch (attr[obj].type)
 		{
@@ -73,7 +72,7 @@ void Limeboy::AGB::PPU::OBJ::draw_scanline(int scanline)
 		for (int X = 0; X < (isAffine ? GBA_LCD_WIDTH : attr[obj].w); X++)
 		{
 			int X_target; // The scanline X-coordinate
-			uint16_t X_tile;
+			int X_tile;
 
 			if (isAffine)
 			{
@@ -104,13 +103,12 @@ void Limeboy::AGB::PPU::OBJ::draw_scanline(int scanline)
 
 			// Extract the tile number starting from tile #1
 			int selectedTile;
-			bool is_1D = IO_DISPCNT_L & 0x40;
 			int tX = X_tile >> 3;
 			int tY = Y >> 3;
 			int pX = X_tile & 7;
 			int pY = Y & 7;
 
-			if (is_1D)
+			if (IO_DISPCNT_L & 0x40) // Using 1D mapping
 				selectedTile = attr[obj].tileNum + (attr[obj].is_8bpp ? tY * 2 : tY) * (attr[obj].w / 8) + (attr[obj].is_8bpp ? tX * 2 : tX);
 			else
 				selectedTile = attr[obj].tileNum + 32 * tY + (attr[obj].is_8bpp ? tX * 2 : tX);
@@ -156,12 +154,12 @@ void Limeboy::AGB::PPU::BG::draw_scanline(int scanline)
 	if (!visible)
 		return;
 
-	uint8_t mosaicX = (IO_MOSAIC_L & 0xF) + 1;
-	uint8_t mosaicY = (IO_MOSAIC_L >> 4) + 1;
+	int mosaicX = (IO_MOSAIC_L & 0xF) + 1;
+	int mosaicY = (IO_MOSAIC_L >> 4) + 1;
 	if (mosaic && mosaicY > 1)
 		scanline = scanline - (scanline % mosaicY);
 
-	const uint8_t bgMode = IO_DISPCNT_L & 0b111;
+	int bgMode = IO_DISPCNT_L & 0b111;
 	switch (bgMode)
 	{
 		case 0:
@@ -206,7 +204,7 @@ void Limeboy::AGB::PPU::BG::draw_scanline(int scanline)
 			else
 			{
 				int tilemap_y = (scanline + offset_y) & (map_h-1);
-				uint8_t tile_y = tilemap_y & 7;
+				int tile_y = tilemap_y & 7;
 				tilemap_y /= 8;
 
 				for (int sx = 0; sx < GBA_LCD_WIDTH; sx++)
@@ -214,7 +212,7 @@ void Limeboy::AGB::PPU::BG::draw_scanline(int scanline)
 					int x = mosaic && mosaicX > 1 ? sx - (sx % mosaicX) : sx;
 
 					int tilemap_x = (x + offset_x) & (map_w-1);
-					uint8_t tile_x = tilemap_x & 7;
+					int tile_x = tilemap_x & 7;
 					tilemap_x /= 8;
 
 					// Get address of map entry and extract attributes
@@ -222,10 +220,10 @@ void Limeboy::AGB::PPU::BG::draw_scanline(int scanline)
 					int offset = 2 * (32 * (tilemap_y & 31) + (tilemap_x & 31));
 					struct
 					{
+						int tileNum;
+						int palBank;
 						bool flipH;
 						bool flipV;
-						uint16_t tileNum;
-						uint8_t palBank;
 					} mapEntry;
 					const uint32_t mapEntryAddr = 2048 * (map_block + block) + offset;
 					const uint16_t mapEntryData = AGB::bus.VRAM[mapEntryAddr] | (AGB::bus.VRAM[mapEntryAddr+1] << 8);
@@ -235,7 +233,7 @@ void Limeboy::AGB::PPU::BG::draw_scanline(int scanline)
 					mapEntry.palBank = mapEntryData >> 12;
 
 					tile_x = mapEntry.flipH ? 7 - tile_x : tile_x;
-					uint8_t tile_yAdj = mapEntry.flipV ? 7 - tile_y : tile_y;
+					int tile_yAdj = mapEntry.flipV ? 7 - tile_y : tile_y;
 
 					// Extract the palette number from the tile byte
 					uint32_t tileAddr = 16384*tile_block + (is_8bpp ? 64 : 32)*mapEntry.tileNum;
@@ -267,8 +265,7 @@ void Limeboy::AGB::PPU::BG::draw_scanline(int scanline)
 			for (int sx = 0; sx < GBA_LCD_WIDTH; sx++)
 			{
 				int x = mosaic && mosaicX > 1 ? sx - (sx % mosaicX) : sx;
-
-				uint32_t pixelIndex = (scanline*GBA_LCD_WIDTH+x) << 1;
+				int pixelIndex = (scanline*GBA_LCD_WIDTH+x) << 1;
 				buffer[sx] = (AGB::bus.VRAM[pixelIndex+1] << 8) | AGB::bus.VRAM[pixelIndex];
 			}
 			break;
@@ -280,12 +277,10 @@ void Limeboy::AGB::PPU::BG::draw_scanline(int scanline)
 			for (int sx = 0; sx < GBA_LCD_WIDTH; sx++)
 			{
 				int x = mosaic && mosaicX > 1 ? sx - (sx % mosaicX) : sx;
-
-				uint8_t pxlColor = AGB::bus.VRAM[(isFrame1 ? 0xA000 : 0x000) + (scanline*GBA_LCD_WIDTH+x)];
-				buffer[sx] |= (AGB::bus.PalRAM[pxlColor*2+1] << 8) | AGB::bus.PalRAM[pxlColor*2];
-
-				if (pxlColor > 0)
-					buffer[sx] &= ~0x8000;
+				int pxlColor = AGB::bus.VRAM[(isFrame1 ? 0xA000 : 0x000) + (scanline*GBA_LCD_WIDTH+x)];
+				if (pxlColor == 0)
+					continue;
+				buffer[sx] = ((AGB::bus.PalRAM[pxlColor*2+1] << 8) | AGB::bus.PalRAM[pxlColor*2]) & ~0x8000;
 			}
 			break;
 		}
@@ -299,9 +294,9 @@ void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 						b = (b << 3) | (b >> 2); \
 						\
 						/* Apply dark filter (3DS VC) */ \
-						r = (r << 7) / 181; \
+						/*r = (r << 7) / 181; \
 						g = (g << 7) / 181; \
-						b = (b << 7) / 181; \
+						b = (b << 7) / 181;*/ \
 						\
 						lcd[scanline*GBA_LCD_WIDTH+x] = (r << 24) | (g << 16) | (b << 8) | 0xFF;
 
@@ -311,11 +306,11 @@ void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 	BG[3].draw_scanline(scanline);
 	OBJ.draw_scanline(scanline);
 
-	uint8_t BLDCNT_type;
-	uint8_t BLDCNT_firstTarget = IO_BLDCNT_L & 0b111111;
-	uint8_t BLDCNT_secondTarget = IO_BLDCNT_H & 0b111111;
+	int BLDCNT_type;
+	int BLDCNT_firstTarget = IO_BLDCNT_L & 0b111111;
+	int BLDCNT_secondTarget = IO_BLDCNT_H & 0b111111;
 
-	uint8_t priorities[5] =
+	int priorities[5] =
 	{
 		OBJ.attr[OBJ.displayed[0]].priority,
 		BG[0].priority,
@@ -336,9 +331,9 @@ void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 		}
 
 		// ******************************
-		// Define window flags
+		// Define layer properties
 		// ******************************
-		bool windowFlags[5] = { true, true, true, true };
+		bool windowFlags[5] = { true, true, true, true, true };
 		bool windowFlags_fx = true;
 		priorities[0] = OBJ.attr[OBJ.displayed[x]].priority;
 		uint16_t *layers[5] =
@@ -395,10 +390,9 @@ void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 		uint16_t rgb555 = AGB::bus.PalRAM[0] | (AGB::bus.PalRAM[1] << 8);
 		uint16_t rgb555_B = rgb555;
 		BLDCNT_type = IO_BLDCNT_L >> 6 & 3;
-		bool BLDCNT_needsBlending = true;
 		bool hasSemiTransparentObj = false;
-		uint8_t firstLayer = 5;
-		uint8_t secondLayer = 5;
+		int firstLayer = 5;
+		int secondLayer = 5;
 
 		// ******************************
 		// Circle through each layer by priority
@@ -412,8 +406,11 @@ void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 					secondLayer = firstLayer;
 					firstLayer = layer == 0 ? 4 : layer-1;
 
-					if (layer == 0 && OBJ.attr[OBJ.displayed[x]].visibility == OBJ::ObjAttr::ObjMode::SemiTransparent)
+					if (layer == 0 && (BLDCNT_secondTarget & (1 << secondLayer)) && OBJ.attr[OBJ.displayed[x]].visibility == OBJ::ObjAttr::ObjMode::SemiTransparent) {
+						// Semi-transparent sprites always alpha-blend regardless of target/blend type
+						BLDCNT_type = 1;
 						hasSemiTransparentObj = true;
+					}
 
 					rgb555_B = rgb555;
 					rgb555 = *layers[layer];
@@ -421,13 +418,7 @@ void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 			}
 		}
 
-		if (BLDCNT_type == 1)
-			BLDCNT_needsBlending = (BLDCNT_secondTarget & (1 << secondLayer));
-		else if (hasSemiTransparentObj)
-		{
-			BLDCNT_type = 1;
-			BLDCNT_needsBlending = (BLDCNT_secondTarget & (1 << secondLayer));
-		}
+		bool BLDCNT_needsBlending = (BLDCNT_type == 1 && !hasSemiTransparentObj) ? (BLDCNT_secondTarget & (1 << secondLayer)) : true;
 
 		// ******************************
 
@@ -436,38 +427,41 @@ void Limeboy::AGB::PPU::draw_composite_scanline(int scanline)
 		uint8_t g = (rgb555 >> 5 & 0x1F);
 		uint8_t b = (rgb555 >> 10 & 0x1F);
 
-		if (windowFlags_fx && BLDCNT_needsBlending && (BLDCNT_firstTarget & (1 << firstLayer)))
+		if (windowFlags_fx && (((BLDCNT_firstTarget & (1 << firstLayer)) && BLDCNT_needsBlending) || hasSemiTransparentObj))
 		{
 			switch (BLDCNT_type)
 			{
 				case 1: // Alpha Blend
 				{
-					uint8_t EVA = IO_BLDALPHA_L & 0x1F;
-					uint8_t EVB = IO_BLDALPHA_H & 0x1F;
+					int EVA = IO_BLDALPHA_L & 0x1F;
+					int EVB = IO_BLDALPHA_H & 0x1F;
+
 					uint8_t rB = (rgb555_B & 0x1F);
 					uint8_t gB = (rgb555_B >> 5 & 0x1F);
 					uint8_t bB = (rgb555_B >> 10 & 0x1F);
-					r = std::min(31, (EVA*r + EVB*rB) >> 4);
-					g = std::min(31, (EVA*g + EVB*gB) >> 4);
-					b = std::min(31, (EVA*b + EVB*bB) >> 4);
+
+					r = (EVA*r + EVB*rB) >> 4;
+					r = r > 31 ? 31 : r;
+					g = (EVA*g + EVB*gB) >> 4;
+					g = g > 31 ? 31 : g;
+					b = (EVA*b + EVB*bB) >> 4;
+					b = b > 31 ? 31 : b;
 					break;
 				}
 
 				case 2: // Brighten
 				{
-					uint8_t EVY = IO_BLDY & 0x1F;
-					r = r + (((31-r) * EVY) >> 4);
-					g = g + (((31-g) * EVY) >> 4);
-					b = b + (((31-b) * EVY) >> 4);
+					r = r + (((~r & 31) * (IO_BLDY & 0x1F)) >> 4);
+					g = g + (((~g & 31) * (IO_BLDY & 0x1F)) >> 4);
+					b = b + (((~b & 31) * (IO_BLDY & 0x1F)) >> 4);
 					break;
 				}
 
 				case 3: // Darken
 				{
-					uint8_t EVY = IO_BLDY & 0x1F;
-					r = r - ((r * EVY) >> 4);
-					g = g - ((g * EVY) >> 4);
-					b = b - ((b * EVY) >> 4);
+					r = r - ((r * (IO_BLDY & 0x1F)) >> 4);
+					g = g - ((g * (IO_BLDY & 0x1F)) >> 4);
+					b = b - ((b * (IO_BLDY & 0x1F)) >> 4);
 					break;
 				}
 			}
@@ -484,7 +478,6 @@ void Limeboy::AGB::PPU::reset()
 	std::fill(lcd, lcd+(240*160), 0x000000FF);
 	std::fill(OBJ.buffer,OBJ.buffer+240,0x8000);
 
-	cycle = 0;
 	LY = 0;
 
 	BG[0] = {0};
@@ -554,20 +547,4 @@ void Limeboy::AGB::PPU::hblank_end()
 	if (AGB::bus.DMA[2].timing_mode == 2) AGB::bus.dma_call(2);
 	if (AGB::bus.DMA[3].timing_mode == 2 || (LY >= 2 && LY < 162 && AGB::bus.DMA[3].timing_mode == 3))
 		AGB::bus.dma_call(3);
-}
-
-void Limeboy::AGB::PPU::step()
-{
-	cycle++;
-
-	if (cycle == 1232)
-	{
-		cycle = 0;
-		hblank_start();
-	}
-
-	else if (cycle == 1008)
-	{
-		hblank_end();
-	}
 }
