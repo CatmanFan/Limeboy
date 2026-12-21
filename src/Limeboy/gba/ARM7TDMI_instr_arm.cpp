@@ -56,7 +56,7 @@ static inline void CPU_LOG(const bool must_log, const uint32_t pc, const char* f
 
 int Limeboy::AGB::ARM7TDMI::arm_bx(uint32_t opcode)
 {
-	uint8_t Rm = opcode & 0xF;
+	int Rm = opcode & 0xF;
 	uint32_t addr = *ptr_R[Rm];
 
 	#ifdef GBA_DEBUG
@@ -103,10 +103,10 @@ int Limeboy::AGB::ARM7TDMI::arm_b_bl(uint32_t opcode)
 
 int Limeboy::AGB::ARM7TDMI::arm_mul_mla(uint32_t opcode)
 {
-	uint8_t Rm = opcode & 0xF;
-	uint8_t Rs = opcode >> 8 & 0xF;
-	uint8_t Rn = opcode >> 12 & 0xF;
-	uint8_t Rd = opcode >> 16 & 0xF;
+	int Rm = opcode & 0xF;
+	int Rs = opcode >> 8 & 0xF;
+	int Rn = opcode >> 12 & 0xF;
+	int Rd = opcode >> 16 & 0xF;
 	bool S = opcode >> 20 & 1;
 	bool A = opcode >> 21 & 1;
 
@@ -132,10 +132,10 @@ int Limeboy::AGB::ARM7TDMI::arm_mul_mla(uint32_t opcode)
 
 int Limeboy::AGB::ARM7TDMI::arm_mull_mlal(uint32_t opcode)
 {
-	uint8_t Rm = opcode & 0xF;
-	uint8_t Rs = opcode >> 8 & 0xF;
-	uint8_t RdLo = opcode >> 12 & 0xF;
-	uint8_t RdHi = opcode >> 16 & 0xF;
+	int Rm = opcode & 0xF;
+	int Rs = opcode >> 8 & 0xF;
+	int RdLo = opcode >> 12 & 0xF;
+	int RdHi = opcode >> 16 & 0xF;
 	bool S = opcode >> 20 & 1;
 	bool A = opcode >> 21 & 1;
 	bool U = opcode >> 22 & 1;
@@ -216,9 +216,9 @@ int Limeboy::AGB::ARM7TDMI::arm_mull_mlal(uint32_t opcode)
 
 int Limeboy::AGB::ARM7TDMI::arm_swp(uint32_t opcode)
 {
-	uint8_t Rm = opcode & 0xF;
-	uint8_t Rd = opcode >> 12 & 0xF;
-	uint8_t Rn = opcode >> 16 & 0xF;
+	int Rm = opcode & 0xF;
+	int Rd = opcode >> 12 & 0xF;
+	int Rn = opcode >> 16 & 0xF;
 	bool B = opcode >> 22 & 1;
 
 	#ifdef GBA_DEBUG
@@ -235,7 +235,7 @@ int Limeboy::AGB::ARM7TDMI::arm_swp(uint32_t opcode)
 	{
 		uint32_t prev = AGB::bus.read32(*ptr_R[Rn] & ~3); // force-align
 		// ... and rotate if misaligned
-		const uint8_t amount = (*ptr_R[Rn] & 3) << 3;
+		int amount = (*ptr_R[Rn] & 3) << 3;
 		prev = (prev >> amount) | (prev << (32 - amount));
 
 		AGB::bus.write32(*ptr_R[Rn] & ~3, *ptr_R[Rm]); // force-align
@@ -256,15 +256,16 @@ int Limeboy::AGB::ARM7TDMI::arm_swi(uint32_t opcode)
 
 int Limeboy::AGB::ARM7TDMI::arm_ldr_str(uint32_t opcode)
 {
-	uint8_t Rd = opcode >> 12 & 0xF;
-	uint8_t Rn = opcode >> 16 & 0xF;
+	int Rd = opcode >> 12 & 0xF;
+	int Rn = opcode >> 16 & 0xF;
+	int offset = 0;
 	bool L = opcode >> 20 & 1;
 	bool W = opcode >> 21 & 1;
 	bool B = opcode >> 22 & 1;
 	bool U = opcode >> 23 & 1;
 	bool P = opcode >> 24 & 1;
 	bool I = opcode >> 25 & 1;
-	uint32_t address = *ptr_R[Rn], offset = 0;
+	uint32_t address = *ptr_R[Rn];
 
 	#ifdef GBA_DEBUG
 	char offset_log[32];
@@ -274,9 +275,9 @@ int Limeboy::AGB::ARM7TDMI::arm_ldr_str(uint32_t opcode)
 	if (I)
 	{
 		// I = Uses register offset
-		uint8_t Rm = opcode & 0xF;
-		uint8_t amount = (opcode & 0b10000) ? *ptr_R[opcode >> 8 & 0xF] & 0xFF // bottom byte of Rs
-												: opcode >> 7 & 0x1F; // 5-bit unsigned integer
+		int Rm = opcode & 0xF;
+		int amount = (opcode & 0b10000) ? *ptr_R[opcode >> 8 & 0xF] & 0xFF // bottom byte of Rs
+										: opcode >> 7 & 0x1F; // 5-bit unsigned integer
 
 		switch (opcode & 0b110'0000)
 		{
@@ -287,29 +288,21 @@ int Limeboy::AGB::ARM7TDMI::arm_ldr_str(uint32_t opcode)
 
 			// Logical shift right
 			case 0b010'0000:
-				if (amount == 0)
-					offset = 0;
-				else
-					offset = *ptr_R[Rm] >> amount;
+				offset = amount == 0 ? 0 : *ptr_R[Rm] >> amount;
 				break;
 
 			// Arithmetic shift right
 			case 0b100'0000:
-				offset = *ptr_R[Rm];
-				if (amount == 0)
-					offset = (offset & 0x80000000) ? 0xFFFFFFFF : 0;
-				else
-					offset = (offset >> amount) | ~((offset & 0x80000000) >> amount);
+				offset = amount == 0 ? (*ptr_R[Rm] & 0x80000000) ? 0xFFFFFFFF : 0
+					   : (*ptr_R[Rm] >> amount) | ~((*ptr_R[Rm] & 0x80000000) >> amount);
 				break;
 
 			// Rotate right
 			case 0b110'0000:
-				offset = *ptr_R[Rm];
 				amount &= 31;
-				if (amount == 0) // Rotate right by extend (RRX)
-					offset = (offset >> 1) | (CPSR & FLAG_C ? 0x80000000 : 0);
-				else
-					offset = (offset >> amount) | (offset << (32 - amount));
+				// Rotate right by extend (RRX) if amount == 0
+				offset = amount == 0 ? (*ptr_R[Rm] >> 1) | (CPSR & FLAG_C ? 0x80000000 : 0)
+					   : (*ptr_R[Rm] >> amount) | (*ptr_R[Rm] << (32 - amount));
 				break;
 		}
 
@@ -345,7 +338,7 @@ int Limeboy::AGB::ARM7TDMI::arm_ldr_str(uint32_t opcode)
 		} else {
 			uint32_t value = AGB::bus.read32(address & ~3); // force-align
 			// ... and rotate if misaligned
-			const uint8_t amount = (address & 3) << 3;
+			int amount = (address & 3) << 3;
 			value = (value >> amount) | (value << (32 - amount));
 
 			if (Rd == R15) {
@@ -491,7 +484,7 @@ int Limeboy::AGB::ARM7TDMI::arm_data_proc(uint32_t opcode)
 				}
 				else
 				{
-					for (uint8_t i = 0; i < amount; i++) {
+					for (int i = 0; i < amount; i++) {
 						carry_out = operand2 & 1;
 						operand2 = (operand2 >> 1) | (operand2 & 0x80000000);
 					}
@@ -738,7 +731,7 @@ int Limeboy::AGB::ARM7TDMI::arm_data_proc(uint32_t opcode)
 int Limeboy::AGB::ARM7TDMI::arm_mrs(uint32_t opcode)
 {
 	bool R_bit = opcode >> 22 & 1;
-	uint8_t Rd = opcode >> 12 & 0xF;
+	int Rd = opcode >> 12 & 0xF;
 	#ifdef GBA_DEBUG
 	CPU_LOG(AGB::must_log, instr.addr, "MRS%s R%d,%s", ARM_COND_NAME, Rd, R_bit ? "SPSR" : "CPSR");
 	#endif
@@ -760,9 +753,8 @@ int Limeboy::AGB::ARM7TDMI::arm_msr(uint32_t opcode)
 	uint32_t value;
 	if (I)
 	{
+		int amount = (opcode >> 8 & 0xF) * 2;
 		value = opcode & 0xFF;
-		uint8_t amount = opcode >> 8 & 0xF;
-		amount *= 2;
 		value = (value >> amount) | (value << (32 - amount));
 
 		#ifdef GBA_DEBUG
@@ -771,7 +763,7 @@ int Limeboy::AGB::ARM7TDMI::arm_msr(uint32_t opcode)
 	}
 	else
 	{
-		uint8_t Rm = opcode & 0xF;
+		int Rm = opcode & 0xF;
 		value = *ptr_R[Rm];
 
 		#ifdef GBA_DEBUG
@@ -799,8 +791,8 @@ int Limeboy::AGB::ARM7TDMI::arm_msr(uint32_t opcode)
 
 int Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh(uint32_t opcode)
 {
-	uint8_t Rd = opcode >> 12 & 0xF;
-	uint8_t Rn = opcode >> 16 & 0xF;
+	int Rd = opcode >> 12 & 0xF;
+	int Rn = opcode >> 16 & 0xF;
 	bool H = opcode >> 5 & 1;
 	bool S = opcode >> 6 & 1;
 	bool L = opcode >> 20 & 1;
@@ -809,36 +801,16 @@ int Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh(uint32_t opcode)
 	bool U = opcode >> 23 & 1;
 	bool P = opcode >> 24 & 1;
 	uint32_t address = *ptr_R[Rn];
-	uint32_t offset;
+
+	// I = Uses immediate value offset, !I = Uses register offset
+	int offset = I ? ((opcode >> 4) & 0xF0) | (opcode & 0x0F) : *ptr_R[opcode & 0xF];
 
 	#ifdef GBA_DEBUG
 	char offset_log[32];
-	#endif
-
-	// Read offset value and print disassembly
-	if (!I)
-	{
-		// !I = Uses register offset
-		uint8_t Rm = opcode & 0xF;
-		offset = *ptr_R[Rm];
-
-		#ifdef GBA_DEBUG
-		if (P) sprintf(offset_log, "[R%d,%sR%d]%s", Rn, U ? "+" : "-", Rm, W ? "!" : "");
-		else   sprintf(offset_log, "[R%d],%sR%d", Rn, U ? "+" : "-", Rm);
-		#endif
-	}
-	else
-	{
-		// I = Uses immediate value offset
-		offset = ((opcode >> 4) & 0xF0) | (opcode & 0x0F);
-
-		#ifdef GBA_DEBUG
-		if (P) sprintf(offset_log, "[R%d,#%d]%s", Rn, (unsigned int)offset, W ? "!" : "");
-		else   sprintf(offset_log, "[R%d],#%d", Rn, (unsigned int)offset);
-		#endif
-	}
-
-	#ifdef GBA_DEBUG
+	if (!I && P)	sprintf(offset_log, "[R%d,%sR%d]%s", Rn, U ? "+" : "-", Rm, W ? "!" : "");
+	else if (!I)	sprintf(offset_log, "[R%d],%sR%d", Rn, U ? "+" : "-", Rm);
+	else if (P)		sprintf(offset_log, "[R%d,#%d]%s", Rn, (unsigned int)offset, W ? "!" : "");
+	else			sprintf(offset_log, "[R%d],#%d", Rn, (unsigned int)offset);
 	CPU_LOG(AGB::must_log, instr.addr, "%s%s%s%s R%d,%s", L ? "LDR" : "STR", ARM_COND_NAME, S && H ? "SH" : S && !H ? "SB" : !S && H ? "H" : "??", !P && W ? "T" : "", Rd, offset_log);
 	#endif
 
@@ -860,20 +832,20 @@ int Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh(uint32_t opcode)
 				{
 					// treat as LDRSB (ARMv4 only, ARMv5 only force-aligns)
 					value = AGB::bus.read8(address);
-					if (value & 0x80) value |= 0xFFFFFF00;
+					value = (value & 0x80) ? value | 0xFFFFFF00 : value;
 				}
 				else
 				{
 					value = AGB::bus.read16(address & ~1); // force-align
 					// ... and rotate (ARMv4 only, ARMv5 does not do this step)
 					value = (value >> 8) | ((value & 0xFF) << 24);
-					if (S && (value & 0x8000)) value |= 0xFFFF0000;
+					value = S && (value & 0x8000) ? value | 0xFFFF0000 : value;
 				}
 			}
 			else
 			{
 				value = AGB::bus.read16(address);
-				if (S && (value & 0x8000)) value |= 0xFFFF0000;
+				value = S && (value & 0x8000) ? value | 0xFFFF0000 : value;
 			}
 
 			PC_REG_SET(Rd, value);
@@ -882,17 +854,14 @@ int Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh(uint32_t opcode)
 		else // LDRSB
 		{
 			value = AGB::bus.read8(address);
-			if (S && (value & 0x80)) value |= 0xFFFFFF00;
+			value = (value & 0x80) ? value | 0xFFFFFF00 : value;
 			PC_REG_SET(Rd, value);
 		}
 	}
 
 	// !L = STRH: Halfword store
 	else
-	{
-		uint32_t halfword_value = PC_REG_READ(Rd, 4) & 0xFFFF;
-		AGB::bus.write16(address & ~1, halfword_value); // force-align
-	}
+		AGB::bus.write16(address & ~1, PC_REG_READ(Rd, 4) & 0xFFFF); // force-align
 
 	// !P = Post-indexing of offset
 	if (!P)
@@ -908,7 +877,7 @@ int Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh(uint32_t opcode)
 // TO-DO: Verify cycle count for this one
 int Limeboy::AGB::ARM7TDMI::arm_ldm_stm(uint32_t opcode)
 {
-	uint8_t Rn = opcode >> 16 & 0xF;
+	int Rn = opcode >> 16 & 0xF;
 	bool L = opcode >> 20 & 1;
 	bool W = opcode >> 21 & 1;
 	bool S = opcode >> 22 & 1;
@@ -994,16 +963,13 @@ int Limeboy::AGB::ARM7TDMI::arm_ldm_stm(uint32_t opcode)
 	// L = LDM
 	if (L)
 	{
-		uint32_t reg_data;
-
 		for (int i = 0; i < 15; i++)
 		{
 			if (Rlist[i]) {
-				reg_data = AGB::bus.read32(address & ~3); // force-align
 				if (S && !Rlist[15]) {
-					R[i] = reg_data;
+					R[i] = AGB::bus.read32(address & ~3); // force-align
 				} else {
-					PC_REG_SET(i, reg_data);
+					PC_REG_SET(i, AGB::bus.read32(address & ~3)); // force-align
 				}
 				if (set_bits > 0) address += 4;
 				cycle_cost++;
@@ -1012,8 +978,7 @@ int Limeboy::AGB::ARM7TDMI::arm_ldm_stm(uint32_t opcode)
 
 		if (Rlist[15])
 		{
-			reg_data = AGB::bus.read32(address & ~3); // force-align
-			R[15] = reg_data & 0xFFFFFFFC;
+			R[15] = AGB::bus.read32(address & ~3) & 0xFFFFFFFC; // force-align
 			pipeline_needs_flush = true;
 
 			if (set_bits > 0)

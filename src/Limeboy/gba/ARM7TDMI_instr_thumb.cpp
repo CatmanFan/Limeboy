@@ -40,7 +40,7 @@ static inline void CPU_LOG(const bool must_log, const uint32_t pc, const char* f
 
 int Limeboy::AGB::ARM7TDMI::thumb_bx(uint32_t opcode)
 {
-	uint8_t Rm = opcode >> 3 & 0xF;
+	int Rm = opcode >> 3 & 0xF;
 	uint32_t addr = *ptr_R[Rm];
 
 	#ifdef GBA_DEBUG
@@ -173,7 +173,7 @@ int Limeboy::AGB::ARM7TDMI::thumb_swi(uint32_t opcode)
 
 int Limeboy::AGB::ARM7TDMI::thumb_ldr_relpc(uint32_t opcode)
 {
-	uint8_t Rd = opcode >> 8 & 7;
+	int Rd = opcode >> 8 & 7;
 	uint32_t address = (R[15] & ~3) + ((opcode & 0xFF) << 2);
 
 	#ifdef GBA_DEBUG
@@ -190,8 +190,8 @@ int Limeboy::AGB::ARM7TDMI::thumb_ldr_relpc(uint32_t opcode)
 
 int Limeboy::AGB::ARM7TDMI::thumb_lsl_lsr_asr(uint32_t opcode)
 {
-	uint8_t Rd = opcode & 7;
-	uint8_t Rs = opcode >> 3 & 7;
+	int Rd = opcode & 7;
+	int Rs = opcode >> 3 & 7;
 	uint8_t Offset5 = opcode >> 6 & 0b11111;
 	uint8_t op = opcode >> 11 & 3;
 	uint32_t result = R[Rs];
@@ -247,7 +247,7 @@ int Limeboy::AGB::ARM7TDMI::thumb_lsl_lsr_asr(uint32_t opcode)
 
 int Limeboy::AGB::ARM7TDMI::thumb_mov_cmp_add_sub(uint32_t opcode)
 {
-	uint8_t Rd = opcode >> 8 & 7;
+	int Rd = opcode >> 8 & 7;
 	uint8_t op = opcode >> 11 & 3;
 	uint8_t value = opcode & 0xFF;
 
@@ -299,9 +299,9 @@ int Limeboy::AGB::ARM7TDMI::thumb_mov_cmp_add_sub(uint32_t opcode)
 
 int Limeboy::AGB::ARM7TDMI::thumb_ldr_str_reg(uint32_t opcode)
 {
-	uint8_t Rd = opcode & 7;
-	uint8_t Rb = opcode >> 3 & 7;
-	uint8_t Ro = opcode >> 6 & 7;
+	int Rd = opcode & 7;
+	int Rb = opcode >> 3 & 7;
+	int Ro = opcode >> 6 & 7;
 	uint32_t address = R[Rb] + R[Ro];
 	bool B = opcode >> 10 & 1;
 	bool L = opcode >> 11 & 1;
@@ -355,8 +355,8 @@ int Limeboy::AGB::ARM7TDMI::thumb_ldr_str_reg(uint32_t opcode)
 
 int Limeboy::AGB::ARM7TDMI::thumb_ldr_str_imm(uint32_t opcode)
 {
-	uint8_t Rd = opcode & 7;
-	uint8_t Rb = opcode >> 3 & 7;
+	int Rd = opcode & 7;
+	int Rb = opcode >> 3 & 7;
 	uint8_t Offset5 = opcode >> 6 & 0b11111;
 	uint32_t address;
 	bool L = opcode >> 11 & 1;
@@ -414,8 +414,8 @@ int Limeboy::AGB::ARM7TDMI::thumb_ldr_str_imm(uint32_t opcode)
 
 int Limeboy::AGB::ARM7TDMI::thumb_add_sub(uint32_t opcode)
 {
-	uint8_t Rd = opcode & 7;
-	uint8_t Rs = opcode >> 3 & 7;
+	int Rd = opcode & 7;
+	int Rs = opcode >> 3 & 7;
 	uint32_t operand = opcode >> 6 & 7;
 	bool S = opcode >> 9 & 1;
 	bool I = opcode >> 10 & 1;
@@ -607,8 +607,8 @@ int Limeboy::AGB::ARM7TDMI::thumb_add_sub_sp(uint32_t opcode)
 
 int Limeboy::AGB::ARM7TDMI::thumb_data_proc(uint32_t opcode)
 {
-	uint8_t Rd = opcode & 7;
-	uint8_t Rs = opcode >> 3 & 7;
+	int Rd = opcode & 7;
+	int Rs = opcode >> 3 & 7;
 	uint8_t op = opcode >> 6 & 0xF;
 	uint32_t result;
 	int cycle_cost = 0;
@@ -891,7 +891,7 @@ int Limeboy::AGB::ARM7TDMI::thumb_ldm_stm(uint32_t opcode)
 		(opcode & 0x40) != 0,
 		(opcode & 0x80) != 0
 	};
-	uint8_t Rb = opcode >> 8 & 7;
+	int Rb = opcode >> 8 & 7;
 	bool L = opcode >> 11 & 1;
 
 	int set_bits = 0;
@@ -1016,8 +1016,8 @@ int Limeboy::AGB::ARM7TDMI::thumb_ldm_stm(uint32_t opcode)
 
 int Limeboy::AGB::ARM7TDMI::thumb_add_cmp_mov_hi(uint32_t opcode)
 {
-	uint8_t Rd = opcode & 7;
-	uint8_t Rs = opcode >> 3 & 7;
+	int Rd = opcode & 7;
+	int Rs = opcode >> 3 & 7;
 	bool H2 = opcode >> 6 & 1;
 	bool H1 = opcode >> 7 & 1;
 	uint8_t op = opcode >> 8 & 3;
@@ -1082,7 +1082,7 @@ int Limeboy::AGB::ARM7TDMI::thumb_add_cmp_mov_hi(uint32_t opcode)
 
 int Limeboy::AGB::ARM7TDMI::thumb_ldr_str_sp(uint32_t opcode)
 {
-	uint8_t Rd = opcode >> 8 & 7;
+	int Rd = opcode >> 8 & 7;
 	uint32_t Word8 = (opcode & 0xFF) << 2;
 	uint32_t address = *ptr_R[13] + Word8;
 	bool L = opcode >> 11 & 1;
@@ -1115,7 +1115,7 @@ int Limeboy::AGB::ARM7TDMI::thumb_ldr_str_sp(uint32_t opcode)
 int Limeboy::AGB::ARM7TDMI::thumb_add_sp_or_pc(uint32_t opcode)
 {
 	uint32_t Word8 = (opcode & 0xFF) << 2;
-	uint8_t Rd = opcode >> 8 & 7;
+	int Rd = opcode >> 8 & 7;
 	bool is_SP = opcode >> 11 & 1;
 
 	#ifdef GBA_DEBUG
@@ -1129,9 +1129,9 @@ int Limeboy::AGB::ARM7TDMI::thumb_add_sp_or_pc(uint32_t opcode)
 
 int Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_ldrsh_ldrsb_reg(uint32_t opcode)
 {
-	uint8_t Rd = opcode & 7;
-	uint8_t Rb = opcode >> 3 & 7;
-	uint8_t Ro = opcode >> 6 & 7;
+	int Rd = opcode & 7;
+	int Rb = opcode >> 3 & 7;
+	int Ro = opcode >> 6 & 7;
 	bool S = opcode >> 10 & 1;
 	bool H = opcode >> 11 & 1;
 	uint32_t address = R[Rb] + R[Ro];
@@ -1197,11 +1197,10 @@ int Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_ldrsh_ldrsb_reg(uint32_t opcode)
 
 int Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_imm(uint32_t opcode)
 {
-	uint8_t Rd = opcode & 7;
-	uint8_t Rb = opcode >> 3 & 7;
-	uint32_t Offset5 = opcode >> 6 & 0x1F;
 	bool L = opcode >> 11 & 1;
-	Offset5 *= 2;
+	int Rd = opcode & 7;
+	int Rb = opcode >> 3 & 7;
+	int Offset5 = (opcode >> 6 & 0x1F) << 1;
 	uint32_t address = R[Rb] + Offset5;
 
 	if (L)
