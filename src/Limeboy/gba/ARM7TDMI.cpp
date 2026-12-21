@@ -5,53 +5,96 @@ Limeboy::AGB::ARM7TDMI::ARM7TDMI()
 	// Build lookup table
 	for (int i = 0; i < 4096; i++)
 	{
-		if ((i & 0b111'11100'1111) == 0b000'00000'1001) armLut[i] = &arm_mul_mla;
-		else if ((i & 0b111'11000'1111) == 0b000'01000'1001) armLut[i] = &arm_mull_mlal;
-		else if ((i & 0b111'11011'1111) == 0b000'10000'1001) armLut[i] = &arm_swp;
-		else if ((i & 0b111'00000'1111) == 0b000'00000'1011) armLut[i] = &arm_ldrh_strh_ldrsb_ldrsh; // LDRH/STRH
-		else if ((i & 0b111'00001'1101) == 0b000'00001'1101) armLut[i] = &arm_ldrh_strh_ldrsb_ldrsh; // LDRSB/LDRSH
-		else if ((i & 0b111'11011'1111) == 0b000'10000'0000) armLut[i] = &arm_mrs;
-		else if ((i & 0b111'11011'1111) == 0b000'10010'0000) armLut[i] = &arm_msr; // Register
-		else if ((i & 0b111'11011'0000) == 0b001'10010'0000) armLut[i] = &arm_msr; // Immediate
-		else if ((i & 0b111'11111'1111) == 0b000'10010'0001) armLut[i] = &arm_bx;
-		else if ((i & 0b111'00000'0001) == 0b000'00000'0000) armLut[i] = &arm_data_proc; // Immediate Shift
-		else if ((i & 0b111'00000'1001) == 0b000'00000'0001) armLut[i] = &arm_data_proc; // Register Shift
-		else if ((i & 0b111'11011'0000) == 0b001'10000'0000) armLut[i] = &arm_data_proc; // Undef
-		else if ((i & 0b111'00000'0000) == 0b001'00000'0000) armLut[i] = &arm_data_proc; // Immediate Value
-		else if ((i & 0b111'00000'0000) == 0b010'00000'0000) armLut[i] = &arm_ldr_str; // Immediate
-		else if ((i & 0b111'00000'0001) == 0b011'00000'0000) armLut[i] = &arm_ldr_str; // Register
-		else if ((i & 0b111'00000'0000) == 0b100'00000'0000) armLut[i] = &arm_ldm_stm;
-		else if ((i & 0b111'00000'0000) == 0b101'00000'0000) armLut[i] = &arm_b_bl;
-		else if ((i & 0b111'10000'0000) == 0b111'10000'0000) armLut[i] = &arm_swi;
+		if ((i & 0b111'11100'1111) == 0b000'00000'1001)
+			armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_mul_mla;
+		else if ((i & 0b111'11000'1111) == 0b000'01000'1001)
+			armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_mull_mlal;
+		else if ((i & 0b111'11011'1111) == 0b000'10000'1001)
+			armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_swp;
+		else if ((i & 0b111'00000'1111) == 0b000'00000'1011)
+			armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh; // LDRH/STRH
+		else if ((i & 0b111'00001'1101) == 0b000'00001'1101)
+			armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_ldrh_strh_ldrsb_ldrsh; // LDRSB/LDRSH
+		else if ((i & 0b111'11011'1111) == 0b000'10000'0000)
+			armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_mrs;
+		else if ((i & 0b111'11011'1111) == 0b000'10010'0000)
+			armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_msr; // Register
+		else if ((i & 0b111'11011'0000) == 0b001'10010'0000)
+			armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_msr; // Immediate
+		else if ((i & 0b111'11111'1111) == 0b000'10010'0001)
+			armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_bx;
+		else if ((i & 0b111'00000'0001) == 0b000'00000'0000)
+			armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_data_proc; // Immediate Shift
+		else if ((i & 0b111'00000'1001) == 0b000'00000'0001)
+			armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_data_proc; // Register Shift
+		else if ((i & 0b111'11011'0000) == 0b001'10000'0000)
+			armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_data_proc; // Undef
+		else if ((i & 0b111'00000'0000) == 0b001'00000'0000)
+			armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_data_proc; // Immediate Value
+		else if ((i & 0b111'00000'0000) == 0b010'00000'0000)
+			armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_ldr_str; // Immediate
+		else if ((i & 0b111'00000'0001) == 0b011'00000'0000)
+			armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_ldr_str; // Register
+		else if ((i & 0b111'00000'0000) == 0b100'00000'0000)
+			armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_ldm_stm;
+		else if ((i & 0b111'00000'0000) == 0b101'00000'0000)
+			armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_b_bl;
+		else if ((i & 0b111'10000'0000) == 0b111'10000'0000)
+			armLut[i] = &Limeboy::AGB::ARM7TDMI::arm_swi;
 	}
 
 	for (int i = 0; i < 256; i++)
 	{
-		if ((i & 0b11111000) == 0b00011000) thumbLut[i] = &thumb_add_sub;
-		else if ((i & 0b11100000) == 0b00000000) thumbLut[i] = &thumb_lsl_lsr_asr;
-		else if ((i & 0b11100000) == 0b00100000) thumbLut[i] = &thumb_mov_cmp_add_sub;
-		else if ((i & 0b11111100) == 0b01000000) thumbLut[i] = &thumb_data_proc;
-		else if (i == 0b01000111) thumbLut[i] = &thumb_bx;
-		else if ((i & 0b11111100) == 0b01000100) thumbLut[i] = &thumb_add_cmp_mov_hi;
-		else if ((i & 0b11111000) == 0b01001000) thumbLut[i] = &thumb_ldr_relpc;
-		else if ((i & 0b11110110) == 0b01010010) thumbLut[i] = &thumb_ldrh_strh_ldrsh_ldrsb_reg; // LDRH/STRH
-		else if ((i & 0b11110110) == 0b01010110) thumbLut[i] = &thumb_ldrh_strh_ldrsh_ldrsb_reg; // LDRSH/LDRSB
-		else if ((i & 0b11110110) == 0b01010000) thumbLut[i] = &thumb_ldr_str_reg; // LDR/STR Register
-		else if ((i & 0b11110110) == 0b01010100) thumbLut[i] = &thumb_ldr_str_reg; // LDRB/STRB Register
-		else if ((i & 0b11110000) == 0b01100000) thumbLut[i] = &thumb_ldr_str_imm; // LDR/STR Immediate
-		else if ((i & 0b11110000) == 0b01110000) thumbLut[i] = &thumb_ldr_str_imm; // LDRB/STRB Immediate
-		else if ((i & 0b11110000) == 0b10000000) thumbLut[i] = &thumb_ldrh_strh_imm;
-		else if ((i & 0b11110000) == 0b10010000) thumbLut[i] = &thumb_ldr_str_sp;
-		else if ((i & 0b11110000) == 0b10100000) thumbLut[i] = &thumb_add_sp_or_pc;
-		else if (i == 0b10110000) thumbLut[i] = &thumb_add_sub_sp;
-		else if ((i & 0b11110110) == 0b10110100) thumbLut[i] = &thumb_push_pop;
-		else if ((i & 0b11110000) == 0b11000000) thumbLut[i] = &thumb_ldm_stm;
-		else if (i == 0b11011111) thumbLut[i] = &thumb_swi;
-		else if (i == 0b11011110) thumbLut[i] = &thumb_bcc; // Undef
-		else if ((i & 0b11110000) == 0b11010000) thumbLut[i] = &thumb_bcc; // Cond
-		else if ((i & 0b11111000) == 0b11100000) thumbLut[i] = &thumb_b;
-		else if ((i & 0b11111000) == 0b11110000) thumbLut[i] = &thumb_bl_blx; // Prefixed
-		else if ((i & 0b11111000) == 0b11111000) thumbLut[i] = &thumb_bl_blx; // Suffixed (BL)
+		if ((i & 0b11111000) == 0b00011000)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_add_sub;
+		else if ((i & 0b11100000) == 0b00000000)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_lsl_lsr_asr;
+		else if ((i & 0b11100000) == 0b00100000)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_mov_cmp_add_sub;
+		else if ((i & 0b11111100) == 0b01000000)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_data_proc;
+		else if (i == 0b01000111)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_bx;
+		else if ((i & 0b11111100) == 0b01000100)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_add_cmp_mov_hi;
+		else if ((i & 0b11111000) == 0b01001000)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldr_relpc;
+		else if ((i & 0b11110110) == 0b01010010)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_ldrsh_ldrsb_reg; // LDRH/STRH
+		else if ((i & 0b11110110) == 0b01010110)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_ldrsh_ldrsb_reg; // LDRSH/LDRSB
+		else if ((i & 0b11110110) == 0b01010000)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldr_str_reg; // LDR/STR Register
+		else if ((i & 0b11110110) == 0b01010100)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldr_str_reg; // LDRB/STRB Register
+		else if ((i & 0b11110000) == 0b01100000)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldr_str_imm; // LDR/STR Immediate
+		else if ((i & 0b11110000) == 0b01110000)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldr_str_imm; // LDRB/STRB Immediate
+		else if ((i & 0b11110000) == 0b10000000)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldrh_strh_imm;
+		else if ((i & 0b11110000) == 0b10010000)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldr_str_sp;
+		else if ((i & 0b11110000) == 0b10100000)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_add_sp_or_pc;
+		else if (i == 0b10110000)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_add_sub_sp;
+		else if ((i & 0b11110110) == 0b10110100)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_push_pop;
+		else if ((i & 0b11110000) == 0b11000000)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_ldm_stm;
+		else if (i == 0b11011111)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_swi;
+		else if (i == 0b11011110)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_bcc; // Undef
+		else if ((i & 0b11110000) == 0b11010000)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_bcc; // Cond
+		else if ((i & 0b11111000) == 0b11100000)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_b;
+		else if ((i & 0b11111000) == 0b11110000)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_bl_blx; // Prefixed
+		else if ((i & 0b11111000) == 0b11111000)
+			thumbLut[i] = &Limeboy::AGB::ARM7TDMI::thumb_bl_blx; // Suffixed (BL)
 	}
 
 	reset();
