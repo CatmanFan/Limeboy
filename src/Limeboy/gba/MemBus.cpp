@@ -2,85 +2,85 @@
 
 void Limeboy::AGB::MemBus::dma_call(int num)
 {
-	if (DMA[num].enabled)
+	if (!DMA[num].enabled)
+		return;
+
+	/*printf("[DMA%d] Transferring %d %s from %08X to %08X\n", num,
+			DMA[num].chunk_size,
+			DMA[num].chunk_32bit ? "words" : "halfwords",
+			DMA[num].source_addr,
+			DMA[num].dest_addr);
+	printf("       Repeat: %d, IRQ: %d, Timing: %d, DestCtrl: %d, SrcCtrl: %d\n",
+			DMA[num].repeat,
+			DMA[num].use_irq,
+			DMA[num].timing_mode,
+			DMA[num].dest_adj,
+			DMA[num].source_adj);*/
+
+	uint32_t dest_addr = DMA[num].dest_addr;
+	uint32_t source_addr = DMA[num].source_addr;
+
+	for (int i = 0; i < DMA[num].chunk_size; i++)
 	{
-		/*printf("[DMA%d] Transferring %d %s from %08X to %08X\n", num,
-				DMA[num].chunk_size,
-				DMA[num].chunk_32bit ? "words" : "halfwords",
-				DMA[num].source_addr,
-				DMA[num].dest_addr);
-		printf("       Repeat: %d, IRQ: %d, Timing: %d, DestCtrl: %d, SrcCtrl: %d\n",
-				DMA[num].repeat,
-				DMA[num].use_irq,
-				DMA[num].timing_mode,
-				DMA[num].dest_adj,
-				DMA[num].source_adj);*/
+		if (DMA[num].chunk_32bit)
+			write32(dest_addr, read32(source_addr));
+		else
+			write16(dest_addr, read16(source_addr));
 
-		uint32_t dest_addr = DMA[num].dest_addr;
-		uint32_t source_addr = DMA[num].source_addr;
-
-		for (int i = 0; i < DMA[num].chunk_size; i++)
+		switch (DMA[num].dest_adj)
 		{
-			if (DMA[num].chunk_32bit)
-				write32(dest_addr, read32(source_addr));
-			else
-				write16(dest_addr, read16(source_addr));
-
-			switch (DMA[num].dest_adj)
-			{
-				default:
-				case 0:
-					dest_addr += DMA[num].chunk_32bit ? 4 : 2;
-					break;
-				case 1:
-					dest_addr -= DMA[num].chunk_32bit ? 4 : 2;
-					break;
-				case 2:
-					// Do nothing
-					break;
-				case 3: // Reset at repeat
-					dest_addr += DMA[num].chunk_32bit ? 4 : 2;
-					break;
-			}
-
-			switch (DMA[num].source_adj)
-			{
-				default:
-				case 0:
-					source_addr += DMA[num].chunk_32bit ? 4 : 2;
-					break;
-				case 1:
-					source_addr -= DMA[num].chunk_32bit ? 4 : 2;
-					break;
-				case 2:
-				case 3:
-					// Do nothing
-					break;
-			}
+			default:
+			case 0:
+				dest_addr += DMA[num].chunk_32bit ? 4 : 2;
+				break;
+			case 1:
+				dest_addr -= DMA[num].chunk_32bit ? 4 : 2;
+				break;
+			case 2:
+				// Do nothing
+				break;
+			case 3: // Reset at repeat
+				dest_addr += DMA[num].chunk_32bit ? 4 : 2;
+				break;
 		}
 
-		if (DMA[num].use_irq)
-			AGB::bus.IO[0x203] |= (num == 3 ? 0x08 : num == 2 ? 0x04 : num == 1 ? 0x02 : 0x01);
-
-		// Automatically disable if repeat is not set, else hold until condition is next true.
-		if (!DMA[num].repeat)
+		switch (DMA[num].source_adj)
 		{
-			DMA[num].enabled = false;
-
-			int offset = num * 12;
-			uint16_t control = 0;
-			control |= (DMA[num].dest_adj & 3) << 5;
-			control |= (DMA[num].source_adj & 3) << 7;
-			control |= DMA[num].repeat << 9;
-			control |= DMA[num].chunk_32bit << 10;
-			control |= DMA[num].game_pak << 11;
-			control |= (DMA[num].timing_mode & 3) << 12;
-			control |= DMA[num].use_irq << 14;
-			control |= DMA[num].enabled << 15;
-
-			IO[0x0BA + offset] = control & 0xFF;
-			IO[0x0BA + offset + 1] = control >> 8;
+			default:
+			case 0:
+				source_addr += DMA[num].chunk_32bit ? 4 : 2;
+				break;
+			case 1:
+				source_addr -= DMA[num].chunk_32bit ? 4 : 2;
+				break;
+			case 2:
+			case 3:
+				// Do nothing
+				break;
 		}
+	}
+
+	if (DMA[num].use_irq)
+		AGB::bus.IO[0x203] |= (num == 3 ? 0x08 : num == 2 ? 0x04 : num == 1 ? 0x02 : 0x01);
+
+	// Automatically disable if repeat is not set, else hold until condition is next true.
+	if (!DMA[num].repeat)
+	{
+		DMA[num].enabled = false;
+
+		int offset = num * 12;
+		uint16_t control = 0;
+		control |= (DMA[num].dest_adj & 3) << 5;
+		control |= (DMA[num].source_adj & 3) << 7;
+		control |= DMA[num].repeat << 9;
+		control |= DMA[num].chunk_32bit << 10;
+		control |= DMA[num].game_pak << 11;
+		control |= (DMA[num].timing_mode & 3) << 12;
+		control |= DMA[num].use_irq << 14;
+		control |= DMA[num].enabled << 15;
+
+		IO[0x0BA + offset] = control & 0xFF;
+		IO[0x0BA + offset + 1] = control >> 8;
 	}
 }
 
@@ -126,12 +126,7 @@ uint8_t Limeboy::AGB::MemBus::read8(uint32_t addr)
 	else if (addr >= 0x05000000 && addr <= 0x05FFFFFF)
 		return PalRAM[addr & 0x3FF];
 	else if (addr >= 0x06000000 && addr <= 0x06FFFFFF)
-	{
-		addr &= 0x1FFFF;
-		if (addr >= 0x18000)
-			addr &= 0x7FFF;
-		return VRAM[addr];
-	}
+		return VRAM[addr & ((addr & 0x1FFFF) >= 0x18000 ? 0x7FFF : 0x1FFFF)];
 	else if (addr >= 0x07000000 && addr <= 0x07FFFFFF)
 		return OAM[addr & 0x3FF];
 	else if (addr >= 0x08000000 && addr <= 0x0DFFFFFF)
@@ -145,96 +140,54 @@ uint8_t Limeboy::AGB::MemBus::read8(uint32_t addr)
 
 uint16_t Limeboy::AGB::MemBus::read16(uint32_t addr)
 {
+	#define RETURN_READ16(NAME, MASK) return NAME[(addr & (MASK))] | (NAME[(addr & (MASK))+1] << 8);
+
 	if (addr >= 0x00000000 && addr <= 0x00FFFFFF)
-	{
-		addr &= 0x3FFF;
-		return BIOS[addr] | (BIOS[addr+1] << 8);
-	}
+		RETURN_READ16(BIOS, 0x3FFF)
 	else if (addr >= 0x02000000 && addr <= 0x02FFFFFF)
-	{
-		addr &= 0x3FFFF;
-		return EWRAM[addr] | (EWRAM[addr+1] << 8);
-	}
+		RETURN_READ16(EWRAM, 0x3FFFF)
 	else if (addr >= 0x03000000 && addr <= 0x03FFFFFF)
-	{
-		addr &= 0x7FFF;
-		return IWRAM[addr] | (IWRAM[addr+1] << 8);
-	}
+		RETURN_READ16(IWRAM, 0x7FFF)
 	else if (addr >= 0x04000000 && addr <= 0x04FFFFFF)
-	{
-		addr &= 0x3FF;
-		return IO[addr] | (IO[addr+1] << 8);
-	}
+		RETURN_READ16(IO, 0x3FF)
 	else if (addr >= 0x05000000 && addr <= 0x05FFFFFF)
-	{
-		addr &= 0x3FF;
-		return PalRAM[addr] | (PalRAM[addr+1] << 8);
-	}
+		RETURN_READ16(PalRAM, 0x3FF)
 	else if (addr >= 0x06000000 && addr <= 0x06FFFFFF)
-	{
-		addr &= 0x1FFFF;
-		if (addr >= 0x18000)
-			addr &= 0x7FFF;
-		return VRAM[addr] | (VRAM[addr+1] << 8);
-	}
+		RETURN_READ16(VRAM, (addr & 0x1FFFF) >= 0x18000 ? 0x7FFF : 0x1FFFF)
 	else if (addr >= 0x07000000 && addr <= 0x07FFFFFF)
-	{
-		addr &= 0x3FF;
-		return OAM[addr] | (OAM[addr+1] << 8);
-	}
+		RETURN_READ16(OAM, 0x3FF)
 	else if (addr >= 0x08000000 && addr <= 0x0DFFFFFF)
-	{
-		addr &= 0x1FFFFFF;
-		return FlashROM[addr] | (FlashROM[addr+1] << 8);
-	}
+		RETURN_READ16(FlashROM, 0x1FFFFFF)
 	else
 		return 0;
+
+	#undef RETURN_READ16
 }
 
 uint32_t Limeboy::AGB::MemBus::read32(uint32_t addr)
 {
+	#define RETURN_READ32(NAME, MASK) return NAME[(addr & (MASK))] | (NAME[(addr & (MASK))+1] << 8) | (NAME[(addr & (MASK))+2] << 16) | (NAME[(addr & (MASK))+3] << 24);
+
 	if (addr >= 0x00000000 && addr <= 0x00FFFFFF)
-	{
-		addr &= 0x3FFF;
-		return BIOS[addr] | (BIOS[addr+1] << 8) | (BIOS[addr+2] << 16) | (BIOS[addr+3] << 24);
-	}
+		RETURN_READ32(BIOS, 0x3FFF)
 	else if (addr >= 0x02000000 && addr <= 0x02FFFFFF)
-	{
-		addr &= 0x3FFFF;
-		return EWRAM[addr] | (EWRAM[addr+1] << 8) | (EWRAM[addr+2] << 16) | (EWRAM[addr+3] << 24);
-	}
+		RETURN_READ32(EWRAM, 0x3FFFF)
 	else if (addr >= 0x03000000 && addr <= 0x03FFFFFF)
-	{
-		addr &= 0x7FFF;
-		return IWRAM[addr] | (IWRAM[addr+1] << 8) | (IWRAM[addr+2] << 16) | (IWRAM[addr+3] << 24);
-	}
+		RETURN_READ32(IWRAM, 0x7FFF)
 	else if (addr >= 0x04000000 && addr <= 0x04FFFFFF)
-	{
-		addr &= 0x3FF;
-		return IO[addr] | (IO[addr+1] << 8) | (IO[addr+2] << 16) | (IO[addr+3] << 24);
-	}
+		RETURN_READ32(IO, 0x3FF)
 	else if (addr >= 0x05000000 && addr <= 0x05FFFFFF)
-	{
-		addr &= 0x3FF;
-		return PalRAM[addr] | (PalRAM[addr+1] << 8) | (PalRAM[addr+2] << 16) | (PalRAM[addr+3] << 24);
-	}
+		RETURN_READ32(PalRAM, 0x3FF)
 	else if (addr >= 0x06000000 && addr <= 0x06FFFFFF)
-	{
-		addr &= (addr & 0x1FFFF) >= 0x18000 ? 0x7FFF : 0x1FFFF;
-		return VRAM[addr] | (VRAM[addr+1] << 8) | (VRAM[addr+2] << 16) | (VRAM[addr+3] << 24);
-	}
+		RETURN_READ32(VRAM, (addr & 0x1FFFF) >= 0x18000 ? 0x7FFF : 0x1FFFF)
 	else if (addr >= 0x07000000 && addr <= 0x07FFFFFF)
-	{
-		addr &= 0x3FF;
-		return OAM[addr] | (OAM[addr+1] << 8) | (OAM[addr+2] << 16) | (OAM[addr+3] << 24);
-	}
+		RETURN_READ32(OAM, 0x3FF)
 	else if (addr >= 0x08000000 && addr <= 0x0DFFFFFF)
-	{
-		addr &= 0x1FFFFFF;
-		return FlashROM[addr] | (FlashROM[addr+1] << 8) | (FlashROM[addr+2] << 16) | (FlashROM[addr+3] << 24);
-	}
+		RETURN_READ32(FlashROM, 0x1FFFFFF)
 	else
 		return 0;
+
+	#undef RETURN_READ32
 }
 
 void Limeboy::AGB::MemBus::update_io(uint32_t addr)
