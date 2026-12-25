@@ -6,14 +6,17 @@
 #define C_CYCLE(V) (V) /* Co-processor interaction (on GBA this returns an error) */
 // Normally these should run the rest of the hardware for however many cycles each operation took, then continue with the CPU instruction(?)
 
-#define CPSR_FLAG(FLAG, BOOL) { if (BOOL) CPSR = CPSR | (FLAG); else CPSR = CPSR & ~(FLAG); }
-#define PC_REG_READ(N, A)	(N == 15 ? *ptr_R[N] + (A) : *ptr_R[N])
-#define PC_REG_SET(N, V)	if (N == 15) { \
-								*ptr_R[N] = (V) & 0xFFFFFFFE; \
-								pipeline_needs_flush = true; \
-							} else { \
-								*ptr_R[N] = (V); \
-							}
+#define PC_REG_READ(N, A)		(N == 15 ? *ptr_R[N] + (A) : *ptr_R[N])
+#define PC_REG_SET(N, V)		{ \
+									*ptr_R[N] = N == 15 ? (V) & 0xFFFFFFFE : (V); \
+									if (N == 15) pipeline_needs_flush = true; \
+								}
+#define CPSR_FLAG(FLAG, BOOL)	{ \
+									if (BOOL) \
+										CPSR |= (FLAG); \
+									else \
+										CPSR &= ~(FLAG); \
+								}
 
 #define FLAG_N 0x80000000
 #define FLAG_Z 0x40000000
@@ -573,53 +576,86 @@ int Limeboy::AGB::ARM7TDMI::arm_data_proc(uint32_t opcode)
 			break;
 
 		case 0b0001: // EOR
-		case 0b1001: // TEQ (EOR w/o write)
-			#ifdef GBA_DEBUG
-			CPU_LOG(AGB::must_log, instr.addr, "%s%s%s R%d,R%d,%s", op == 0b1001 ? "TEQ" : "EOR", ARM_COND_NAME, S ? "S" : "", Rd, Rn, operand_log);
-			#endif
-			{
-				result = PC_REG_READ(Rn, pc_increment) ^ operand2;
+		{
+			result = PC_REG_READ(Rn, pc_increment) ^ operand2;
 
-				if (op != 0b1001) {
-					PC_REG_SET(Rd, result);
-				}
-
-				if ((S || op == 0b1001) && Rd == R15 && ptr_SPSR)
-					update_CPSR(*ptr_SPSR);
-				else if ((S || op == 0b1001) && Rd != R15) {
-					CPSR_FLAG(FLAG_N, result & 0x80000000)
-					CPSR_FLAG(FLAG_Z, result == 0)
-					CPSR_FLAG(FLAG_C, carry_out)
-				}
+			if (S && Rd == R15 && ptr_SPSR)
+				update_CPSR(*ptr_SPSR);
+			else if (S && Rd != R15) {
+				CPSR_FLAG(FLAG_N, result & 0x80000000)
+				CPSR_FLAG(FLAG_Z, result == 0)
+				CPSR_FLAG(FLAG_C, carry_out)
 			}
+
+			PC_REG_SET(Rd, result);
+
+			#ifdef GBA_DEBUG
+			CPU_LOG(AGB::must_log, instr.addr, "EOR%s%s R%d,R%d,%s", ARM_COND_NAME, S ? "S" : "", Rd, Rn, operand_log);
+			#endif
 			break;
+		}
+
+		case 0b1001: // TEQ (EOR w/o write)
+		{
+			result = PC_REG_READ(Rn, pc_increment) ^ operand2;
+
+			if (Rd == R15 && ptr_SPSR)
+				update_CPSR(*ptr_SPSR);
+			else if (Rd != R15) {
+				CPSR_FLAG(FLAG_N, result & 0x80000000)
+				CPSR_FLAG(FLAG_Z, result == 0)
+				CPSR_FLAG(FLAG_C, carry_out)
+			}
+
+			#ifdef GBA_DEBUG
+			CPU_LOG(AGB::must_log, instr.addr, "TEQ%s R%d,R%d,%s", ARM_COND_NAME, Rd, Rn, operand_log);
+			#endif
+			break;
+		}
 
 		case 0b0100: // ADD
-		case 0b1011: // CMN (ADD w/o write)
 		case 0b0101: // ADC
-			#ifdef GBA_DEBUG
-			CPU_LOG(AGB::must_log, instr.addr, "%s%s%s R%d,R%d,%s", op == 0b1011 ? "CMN" : op == 0b0101 ? "ADC" : "ADD", ARM_COND_NAME, S ? "S" : "", Rd, Rn, operand_log);
-			#endif
-			{
-				uint32_t operand1 = PC_REG_READ(Rn, pc_increment);
-				result = operand1 + operand2;
-				if (op == 0b0101)
-					result += (bool)(CPSR & FLAG_C);
+		{
+			if (op == 0b0101) operand2 += (bool)(CPSR & FLAG_C);
+			uint32_t operand1 = PC_REG_READ(Rn, pc_increment);
+			result = operand1 + operand2;
 
-				if (op != 0b1011) {
-					PC_REG_SET(Rd, result);
-				}
-
-				if ((S || op == 0b1011) && Rd == R15 && ptr_SPSR)
-					update_CPSR(*ptr_SPSR);
-				else if ((S || op == 0b1011) && Rd != R15) {
-					CPSR_FLAG(FLAG_N, result & 0x80000000)
-					CPSR_FLAG(FLAG_Z, result == 0)
-					CPSR_FLAG(FLAG_C, result < (op == 0b0101 ? operand2 + (bool)(CPSR & FLAG_C) : operand2))
-					CPSR_FLAG(FLAG_V, (operand1 & 0x80000000) == (operand2 & 0x80000000) && (operand2 & 0x80000000) != (result & 0x80000000))
-				}
+			if (S && Rd == R15 && ptr_SPSR)
+				update_CPSR(*ptr_SPSR);
+			else if (S && Rd != R15) {
+				CPSR_FLAG(FLAG_N, result & 0x80000000)
+				CPSR_FLAG(FLAG_Z, result == 0)
+				CPSR_FLAG(FLAG_C, result < operand1)
+				CPSR_FLAG(FLAG_V, (operand1 & 0x80000000) == (operand2 & 0x80000000) && (operand2 & 0x80000000) != (result & 0x80000000))
 			}
+
+			PC_REG_SET(Rd, result);
+
+			#ifdef GBA_DEBUG
+			CPU_LOG(AGB::must_log, instr.addr, "%s%s%s R%d,R%d,%s", op == 0b0101 ? "ADC" : "ADD", ARM_COND_NAME, S ? "S" : "", Rd, Rn, operand_log);
+			#endif
 			break;
+		}
+
+		case 0b1011: // CMN (ADD w/o write)
+		{
+			uint32_t operand1 = PC_REG_READ(Rn, pc_increment);
+			result = operand1 + operand2;
+
+			if (Rd == R15 && ptr_SPSR)
+				update_CPSR(*ptr_SPSR);
+			else if (Rd != R15) {
+				CPSR_FLAG(FLAG_N, result & 0x80000000)
+				CPSR_FLAG(FLAG_Z, result == 0)
+				CPSR_FLAG(FLAG_C, result < operand1)
+				CPSR_FLAG(FLAG_V, (operand1 & 0x80000000) == (operand2 & 0x80000000) && (operand2 & 0x80000000) != (result & 0x80000000))
+			}
+
+			#ifdef GBA_DEBUG
+			CPU_LOG(AGB::must_log, instr.addr, "CMN%s R%d,R%d,%s", ARM_COND_NAME, Rd, Rn, operand_log);
+			#endif
+			break;
+		}
 
 		case 0b0010: // SUB
 		case 0b0011: // RSB
@@ -653,39 +689,42 @@ int Limeboy::AGB::ARM7TDMI::arm_data_proc(uint32_t opcode)
 			break;
 
 		case 0b1100: // ORR
+		{
+			result = PC_REG_READ(Rn, pc_increment) | operand2;
+
+			if (S && Rd == R15 && ptr_SPSR)
+				update_CPSR(*ptr_SPSR);
+			else if (S && Rd != R15) {
+				CPSR_FLAG(FLAG_N, result & 0x80000000)
+				CPSR_FLAG(FLAG_Z, result == 0)
+				CPSR_FLAG(FLAG_C, carry_out)
+			}
+
+			PC_REG_SET(Rd, result);
+
 			#ifdef GBA_DEBUG
 			CPU_LOG(AGB::must_log, instr.addr, "ORR%s%s R%d,R%d,%s", ARM_COND_NAME, S ? "S" : "", Rd, Rn, operand_log);
 			#endif
-			{
-				result = PC_REG_READ(Rn, pc_increment) | operand2;
-				PC_REG_SET(Rd, result);
-
-				if (S && Rd == R15 && ptr_SPSR)
-					update_CPSR(*ptr_SPSR);
-				else if (S && Rd != R15) {
-					CPSR_FLAG(FLAG_N, result & 0x80000000)
-					CPSR_FLAG(FLAG_Z, result == 0)
-					CPSR_FLAG(FLAG_C, carry_out)
-				}
-			}
 			break;
+		}
 
 		case 0b1101: // MOV
+		{
+			if (S && Rd == R15 && ptr_SPSR)
+				update_CPSR(*ptr_SPSR);
+			else if (S && Rd != R15) {
+				CPSR_FLAG(FLAG_N, operand2 & 0x80000000)
+				CPSR_FLAG(FLAG_Z, operand2 == 0)
+				CPSR_FLAG(FLAG_C, carry_out)
+			}
+
+			PC_REG_SET(Rd, operand2);
+
 			#ifdef GBA_DEBUG
 			CPU_LOG(AGB::must_log, instr.addr, "MOV%s%s R%d,%s", ARM_COND_NAME, S ? "S" : "", Rd, operand_log);
 			#endif
-			{
-				PC_REG_SET(Rd, operand2);
-
-				if (S && Rd == R15 && ptr_SPSR)
-					update_CPSR(*ptr_SPSR);
-				else if (S && Rd != R15) {
-					CPSR_FLAG(FLAG_N, operand2 & 0x80000000)
-					CPSR_FLAG(FLAG_Z, operand2 == 0)
-					CPSR_FLAG(FLAG_C, carry_out)
-				}
-			}
 			break;
+		}
 
 		case 0b1110: // BIC
 			#ifdef GBA_DEBUG

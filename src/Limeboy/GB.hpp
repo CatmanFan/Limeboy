@@ -1,10 +1,13 @@
 #pragma once
+
+// Common
 #include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <assert.h>
 #include <fstream>
-#include <cstring>
-#include <cstdlib>
-#include <cstdint>
-#include <cassert>
+
 #include <deque>
 #include <functional>
 #include <cmath>

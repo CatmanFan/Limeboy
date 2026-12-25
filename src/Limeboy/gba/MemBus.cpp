@@ -121,6 +121,10 @@ uint8_t Limeboy::AGB::MemBus::read8(uint32_t addr)
 		return EWRAM[addr & 0x3FFFF];
 	else if (addr >= 0x03000000 && addr <= 0x03FFFFFF)
 		return IWRAM[addr & 0x7FFF];
+	else if (addr == 0x04000100 || addr == 0x04000104 || addr == 0x04000108 || addr == 0x0400010C)
+		return AGB::timers.get_counter((addr - 0x04000100) / 4) & 0xFF;
+	else if (addr == 0x04000101 || addr == 0x04000105 || addr == 0x04000109 || addr == 0x0400010D)
+		return AGB::timers.get_counter((addr - 0x04000100) / 4) >> 8;
 	else if (addr >= 0x04000000 && addr <= 0x04FFFFFF)
 		return IO[addr & 0x3FF];
 	else if (addr >= 0x05000000 && addr <= 0x05FFFFFF)
@@ -148,6 +152,8 @@ uint16_t Limeboy::AGB::MemBus::read16(uint32_t addr)
 		RETURN_READ16(EWRAM, 0x3FFFF)
 	else if (addr >= 0x03000000 && addr <= 0x03FFFFFF)
 		RETURN_READ16(IWRAM, 0x7FFF)
+	else if (addr == 0x04000100 || addr == 0x04000104 || addr == 0x04000108 || addr == 0x0400010C)
+		return AGB::timers.get_counter((addr - 0x04000100) / 4);
 	else if (addr >= 0x04000000 && addr <= 0x04FFFFFF)
 		RETURN_READ16(IO, 0x3FF)
 	else if (addr >= 0x05000000 && addr <= 0x05FFFFFF)
@@ -418,13 +424,19 @@ void Limeboy::AGB::MemBus::update_io(uint32_t addr)
 									   : divisor == 2 ? 256
 									   : divisor == 1 ? 64
 									   : 1;
-				AGB::timers.t[i].cycles = 0;
-				AGB::timers.t[i].countup_timing = value & 0b00000100;
-				AGB::timers.t[i].irq = value & 0b01000000;
 
+				AGB::timers.t[i].irq = value & 0b01000000;
+				AGB::timers.t[i].countup_timing = value & 0b00000100;
 				AGB::timers.t[i].counter = AGB::timers.t[i].reload;
-				IO[(addr & ~2)] = AGB::timers.t[i].counter & 0xFF;
-				IO[(addr & ~2)+1] = AGB::timers.t[i].counter >> 8;
+				printf("Timer%d = countup %d, freq 1/%d\n", i, AGB::timers.t[i].countup_timing, AGB::timers.t[i].divisor);
+
+				#ifdef AGB_USE_SCHEDULER
+				if (!AGB::timers.t[i].countup_timing)
+				{
+					AGB::timers.t[i].cycles_to_overflow = (0x10000 - AGB::timers.t[i].reload) * AGB::timers.t[i].divisor;
+					AGB::timers.schedule(i);
+				}
+				#endif
 			}
 			else
 				AGB::timers.t[i].active = value & 0b10000000;

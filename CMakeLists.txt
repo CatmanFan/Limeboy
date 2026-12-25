@@ -19,7 +19,7 @@ endif()
 if (NINTENDO_3DS)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE LIMEBOY_3DS__)
 	dkp_target_generate_symbol_list(${PROJECT_NAME})
-	target_compile_options(${PROJECT_NAME} PRIVATE -O3 -flto=auto -Wall -Wimplicit-fallthrough)
+	target_compile_options(${PROJECT_NAME} PRIVATE -Ofast -flto=auto -Wall -Wimplicit-fallthrough)
 endif()
 
 # -------------------------------------------

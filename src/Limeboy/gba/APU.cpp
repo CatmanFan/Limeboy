@@ -23,7 +23,9 @@ void Limeboy::AGB::APU::step()
 
 		int pcm_a = (int8_t)AGB::bus.IO[0xA0];
 		int pcm_b = (int8_t)AGB::bus.IO[0xA4];
-		pcm_a = std::max(-0x200, std::min(pcm_a << 2, 0x1FF));
+
+		pcm_a <<= 2;
+		pcm_a = pcm_a < -0x200 ? -0x200 : pcm_a > 0x1FF ? 0x1FF : pcm_a;
 
 		// int pcm_mixed = (pcm_a << (1 + Ch_DMA[0].doubleVolume)) + (pcm_b << (1 + Ch_DMA[1].doubleVolume));
 		int16_t pcm_out = pcm_a;

@@ -4,15 +4,18 @@
 #include <math.h>
 #include <3ds.h>
 #include <citro3d.h>
-#include <citro2d.h>
+#define AGB_MODE
+#define ENABLE_FPS
 
+#include <citro2d.h>
 #include <thread>
 #include <chrono>
 
-#include "Limeboy/Limeboy.hpp"
-
-#define AGB_MODE
-// #define ENABLE_FPS
+#ifdef AGB_MODE
+	#include "Limeboy/GBA.hpp"
+#else
+	#include "Limeboy/GB.hpp"
+#endif
 
 #ifdef ENABLE_FPS
 class FPS
@@ -234,7 +237,7 @@ int main(int argc, char* argv[])
 
 		#ifdef AGB_MODE
 
-			// if (kDown & KEY_ZL) gba.draw_frame = !gba.draw_frame;
+			if (kDown & KEY_ZL) gba.draw_frame = !gba.draw_frame;
 			if (kDown & KEY_Y) gba.reset();
 
 			gba.pad.a = kHeld & KEY_A;
@@ -248,7 +251,7 @@ int main(int argc, char* argv[])
 			gba.pad.l = kHeld & KEY_L;
 			gba.pad.r = kHeld & KEY_R;
 			gba.run_frame();
-			gba.draw_frame = !gba.draw_frame;
+			// gba.draw_frame = !gba.draw_frame;
 
 		#else // DMG/CGB_MODE
 

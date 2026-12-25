@@ -115,10 +115,10 @@ static FPSLimiter fpsLimiter;
 
 			m_frames++;
 			m_elapsedTime = std::chrono::high_resolution_clock::now().time_since_epoch().count() - m_startTime;
-			if (m_elapsedTime >= 1000000000)
+			if (m_elapsedTime >= 200000000)
 			{
 				char title[64];
-				sprintf(title, "Limeboy (%lld FPS)", m_frames);
+				sprintf(title, "Limeboy (%lld FPS)", m_frames*5);
 				SDL_SetWindowTitle(this->window, title);
 
 				m_startTime = std::chrono::high_resolution_clock::now().time_since_epoch().count();
@@ -135,7 +135,7 @@ static FPSLimiter fpsLimiter;
 				// SDL_SetHint(SDL_HINT_RENDER_VSYNC, "1");
 
 			#ifdef AGB_MODE
-				this->window = SDL_CreateWindow("Limeboy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 480, 320, SDL_WINDOW_RESIZABLE);
+				this->window = SDL_CreateWindow("Limeboy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 240, 160, SDL_WINDOW_RESIZABLE);
 			#else // DMG/CGB_MODE
 				this->window = SDL_CreateWindow("Limeboy", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 320, 288, SDL_WINDOW_RESIZABLE);
 			#endif
@@ -285,7 +285,7 @@ int main(int argc, char** argv)
 					#ifndef USE_IMGUI
 						if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_t) throttled = !throttled;
 						#ifdef AGB_MODE
-						if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_d) gba.draw_frame = !gba.draw_frame;
+						if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_f) gba.draw_frame = !gba.draw_frame;
 						if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_r) gba.reset();
 						#else // DMG/CGB_MODE
 						if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_r) gameboy.reset();

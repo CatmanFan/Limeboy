@@ -1,20 +1,16 @@
 #pragma once
-#include <stdio.h>
+
+// Common
+#include <stdlib.h>
+#include <stdint.h>
+#include <assert.h>
 #include <fstream>
-#include <cstring>
-#include <cstdlib>
-#include <cstdint>
-#include <cassert>
-#include <stdarg.h>
+
 #include <algorithm>
 
 // #define AGB_SKIP_BIOS
 #define AGB_USE_SCHEDULER
 // #define GBA_DEBUG
-
-#ifdef AGB_USE_SCHEDULER
-#include <vector>
-#endif
 
 namespace Limeboy
 {
@@ -324,15 +320,16 @@ namespace Limeboy
 					bool h_flip;
 					bool v_flip;
 					bool is_8bpp;
-				} attr[128];
+				};
 
+				uint16_t buffer[240];
+				uint8_t displayed[240];
+				bool win[240];
+
+				struct ObjAttr attr[128];
 				bool visible;
 
 				void draw_scanline(int scanline);
-
-				uint16_t buffer[240];
-				bool win[240];
-				int displayed[240];
 			} OBJ;
 
 			static inline struct BG
@@ -488,17 +485,41 @@ namespace Limeboy
 			static void write32(uint32_t addr, uint32_t value, bool update_reg = true);
 		};
 
+		#ifdef AGB_USE_SCHEDULER
+		struct SchedEvent
+		{
+			int type;
+			int cycles;
+		};
+
+		static inline struct Scheduler
+		{
+			enum {
+				EnterHBlank = 0,
+				ExitHBlank,
+				Timer0,
+				Timer1,
+				Timer2,
+				Timer3,
+				NumEvents
+			};
+
+			int cycles[NumEvents];
+			bool running[NumEvents];
+		} scheduler;
+		#endif
+
 		struct Timers
 		{
 			struct
 			{
-				uint16_t counter;
+				int cycles_to_overflow = 0x10000;
+				uint16_t counter = 0;
 				uint16_t reload;
-				uint16_t divisor;
-				int cycles;
-				bool countup_timing:1;
-				bool irq:1;
-				bool active:1;
+				int divisor = 1;
+				bool countup_timing:4;
+				bool irq:2;
+				bool active:2;
 			} t[4];
 
 			Timers() { reset(); }
@@ -511,35 +532,57 @@ namespace Limeboy
 				t[3] = { 0 };
 			}
 
-			inline void increment(int i)
+			#ifdef AGB_USE_SCHEDULER
+			inline void count(int i)
 			{
-				if (t[i].counter == 0xFFFF)
+				if (!t[i].countup_timing)
 				{
 					t[i].counter = t[i].reload;
-					if (t[(i+1) & 3].countup_timing) increment((i+1) & 3);
-					if (t[i].irq) AGB::bus.IO[0x202] |= 0x08 << i;
 
-					// if (AGB::apu.Ch_DMA[0].timer == i && AGB::bus.DMA[1].timing_mode == 3 && AGB::bus.DMA[1].dest_addr == 0x040000A0)
+					if (t[i].irq)
+						AGB::bus.IO[0x202] |= 0x08 << i;
+
+					if (i < 3 && t[i+1].countup_timing)
+					{
+						int j = i+1;
+						printf("Timer%d countup\n", j);
+						if (__builtin_expect( (t[j].counter != 0xFFFF) , 1))
+							t[j].counter++;
+						else
+						{
+							if (t[j].irq)
+								AGB::bus.IO[0x202] |= 0x08 << j;
+							if (AGB::apu.Ch_DMA[0].timer == j && AGB::bus.DMA[1].timing_mode == 3 && (AGB::bus.DMA[1].dest_addr == 0x040000A0 || AGB::bus.DMA[1].dest_addr == 0x040000A4))
+								AGB::bus.dma_call(1);
+							if (AGB::apu.Ch_DMA[1].timer == j && AGB::bus.DMA[2].timing_mode == 3 && (AGB::bus.DMA[2].dest_addr == 0x040000A0 || AGB::bus.DMA[2].dest_addr == 0x040000A4))
+								AGB::bus.dma_call(2);
+						}
+					}
+
+					// if (AGB::apu.Ch_DMA[0].timer == i && AGB::bus.DMA[1].timing_mode == 3 && (AGB::bus.DMA[1].dest_addr == 0x040000A0 || AGB::bus.DMA[1].dest_addr == 0x040000A4))
 						// AGB::bus.dma_call(1);
 					// if (AGB::apu.Ch_DMA[1].timer == i && AGB::bus.DMA[2].timing_mode == 3 && (AGB::bus.DMA[2].dest_addr == 0x040000A0 || AGB::bus.DMA[2].dest_addr == 0x040000A4))
 						// AGB::bus.dma_call(2);
-				}
-				else
-					t[i].counter++;
 
-				AGB::bus.IO[0x100 + (i << 2)] = t[i].counter & 0xFF;
-				AGB::bus.IO[0x101 + (i << 2)] = t[i].counter >> 8;
+					schedule(i);
+				}
 			}
 
-			template <int id, int cycles>
-			inline void step()
+			inline void schedule(int i)
 			{
-				t[id].cycles += cycles;
-				while (t[id].cycles >= t[id].divisor) {
-					increment(id);
-					t[id].cycles -= t[id].divisor;
+				if (t[i].active)
+				{
+					AGB::scheduler.cycles[AGB::Scheduler::Timer0+i] = t[i].cycles_to_overflow;
+					AGB::scheduler.running[AGB::Scheduler::Timer0+i] = true;
 				}
 			}
+
+			inline uint16_t get_counter(int i)
+			{
+				return t[i].active ? i == 0 || !t[i].countup_timing ? (t[i].cycles_to_overflow - AGB::scheduler.cycles[i+AGB::Scheduler::Timer0]) * 65536 / t[i].cycles_to_overflow : t[i].counter
+								   : 0x0000;
+			}
+			#endif
 		};
 
 		/** Main **/
@@ -570,22 +613,16 @@ namespace Limeboy
 
 		AGB() { }
 
-		#ifdef AGB_USE_SCHEDULER
-		static inline struct Scheduler
-		{
-			enum {
-				Refresh = 0,
-				EnterHBlank,
-				ExitHBlank,
-				NumEvents
-			};
-			int cycles[3];
-		} scheduler;
-		#endif
-
 		void reset()
 		{
 			cpu.reset();
+
+			#ifdef AGB_USE_SCHEDULER
+			scheduler.running[Scheduler::EnterHBlank] = true;
+			scheduler.running[Scheduler::ExitHBlank] = true;
+			scheduler.cycles[Scheduler::EnterHBlank] = 1008;
+			scheduler.cycles[Scheduler::ExitHBlank] = 1232;
+			#endif
 
 			// Clean volatile memory
 			memset(bus.EWRAM, 0, sizeof(bus.EWRAM));
@@ -664,34 +701,90 @@ namespace Limeboy
 			}*/
 
 			#ifdef AGB_USE_SCHEDULER
-			scheduler.cycles[Scheduler::Refresh] = 280896;
-			scheduler.cycles[Scheduler::EnterHBlank] = 1008;
-			scheduler.cycles[Scheduler::ExitHBlank] = 1232;
-
 			while (true)
 			{
-				int cycles = cpu.run(std::max(0, std::min({
-					scheduler.cycles[Scheduler::Refresh],
-					scheduler.cycles[Scheduler::EnterHBlank],
-					scheduler.cycles[Scheduler::ExitHBlank],
-				})));
+				int polled_cycles = 0x7FFFFFFF;
+				for (int i = 0; i < Scheduler::NumEvents; i++) {
+					if (scheduler.cycles[i] < polled_cycles && scheduler.running[i])
+						polled_cycles = scheduler.cycles[i];
+				}
+				int cycles = cpu.run(polled_cycles);
 
-				scheduler.cycles[Scheduler::EnterHBlank] -= cycles;
-				if (scheduler.cycles[Scheduler::EnterHBlank] <= 0) {
+				#define SCHEDULER_EVENT(N) scheduler.cycles[N] -= cycles; if (scheduler.cycles[N] <= 0)
+				SCHEDULER_EVENT(Scheduler::Timer0) {
+					scheduler.running[Scheduler::Timer0] = false;
+					timers.count(0);
+				}
+				SCHEDULER_EVENT(Scheduler::Timer1) {
+					scheduler.running[Scheduler::Timer1] = false;
+					timers.count(1);
+				}
+				SCHEDULER_EVENT(Scheduler::Timer2) {
+					scheduler.running[Scheduler::Timer2] = false;
+					timers.count(2);
+				}
+				SCHEDULER_EVENT(Scheduler::Timer3) {
+					scheduler.running[Scheduler::Timer3] = false;
+					timers.count(3);
+				}
+				SCHEDULER_EVENT(Scheduler::EnterHBlank) {
 					scheduler.cycles[Scheduler::EnterHBlank] += 1232;
 					ppu.hblank_start();
 				}
-
-				scheduler.cycles[Scheduler::ExitHBlank] -= cycles;
-				if (scheduler.cycles[Scheduler::ExitHBlank] <= 0) {
+				SCHEDULER_EVENT(Scheduler::ExitHBlank) {
 					scheduler.cycles[Scheduler::ExitHBlank] += 1232;
 					ppu.hblank_end();
+					if (ppu.LY == 0) return;
 				}
+				#undef SCHEDULER_EVENT
 
-				scheduler.cycles[Scheduler::Refresh] -= cycles;
-				if (scheduler.cycles[Scheduler::Refresh] <= 0) {
-					break;
-				}
+				/*for (int i = 0; i < Scheduler::NumEvents; i++)
+				{
+					if (!scheduler.running[i])
+						continue;
+
+					scheduler.cycles[i] -= cycles;
+					if (scheduler.cycles[i] <= 0)
+					{
+						switch (i)
+						{
+							default:
+								scheduler.running[i] = false;
+								break;
+
+							case Scheduler::EnterHBlank:
+								scheduler.cycles[i] += 1232;
+								ppu.hblank_start();
+								break;
+
+							case Scheduler::ExitHBlank:
+								scheduler.cycles[i] += 1232;
+								ppu.hblank_end();
+								if (ppu.LY == 0) return;
+								break;
+
+							case Scheduler::Timer0:
+								scheduler.running[i] = false;
+								timers.count(0);
+								break;
+
+							case Scheduler::Timer1:
+								scheduler.running[i] = false;
+								timers.count(1);
+								break;
+
+							case Scheduler::Timer2:
+								scheduler.running[i] = false;
+								timers.count(2);
+								break;
+
+							case Scheduler::Timer3:
+								scheduler.running[i] = false;
+								timers.count(3);
+								break;
+						}
+					}
+				}*/
 			}
 			#else
 			for (int i = 0; i < 280896; i++)
